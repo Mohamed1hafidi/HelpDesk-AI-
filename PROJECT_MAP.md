@@ -2,7 +2,7 @@
 
 > **Document d'architecture vivant obligatoire.**  
 > Avant de modifier ou créer un composant, inspecter ce fichier puis le mettre à jour à chaque évolution d'architecture.  
-> **Phase actuelle :** Phase 1 — Architecture & Fondation du dépôt (aucun code applicatif généré à ce stade).
+> **Phase actuelle :** Phase 2 terminée (`services/helpdesk-core` implémenté et testé) — prêt pour Phase 3 (`frontend/nextjs-app`).
 
 ---
 
@@ -21,6 +21,8 @@ helpdesk-ai/
 │   │   └── ai-mcp-a2a-architecture.md    # Workflow LangGraph, Ollama, MCP Server, protocole A2A
 │   └── devops/
 │       └── workshops-mapping.md          # Cartographie des 7 ateliers (Dr. BOUKIL) + stratégie 16 Go RAM
+├── services/
+│   └── helpdesk-core/                    # Microservice cœur Java 21 / Spring Boot (JWT, RBAC, Tickets, Outbox, Flyway, Tests)
 ├── .dockerignore                         # Exclusions contexte Docker (Atelier 5)
 ├── .env.example                          # Variables d'environnement locales (placeholders uniquement)
 ├── .gitignore                            # Exclusions Git multi-stack + secrets (Atelier 1 & 5)
@@ -28,9 +30,8 @@ helpdesk-ai/
 └── README.md                             # Documentation principale du projet
 ```
 
-### Composants planifiés (Phases 2 à 10 — non encore créés)
-- `services/helpdesk-core/` (Phase 2)
-- `services/api-gateway/` (Phase 2 / 7)
+### Composants planifiés (Phases 3 à 10 — non encore créés)
+- `services/api-gateway/` (Phase 4 / 7)
 - `frontend/nextjs-app/` (Phase 3)
 - `compose.yaml` & `infrastructure/nginx/` (Phase 4)
 - `services/notification-service/` (Phase 5)
@@ -48,7 +49,7 @@ helpdesk-ai/
 |---|---|---|---|---|
 | `frontend/nextjs-app` | Next.js (App Router, TS) | Planifié (Phase 3) | Dashboards par rôle (`EMPLOYEE`, `TECHNICIAN`, `ADMIN`), création/suivi tickets | `api-gateway` (via NGINX) |
 | `services/api-gateway` | Java 21, Spring Cloud Gateway | Planifié (Phase 2/7) | Routage central, validation JWT, Rate Limiting Redis, `X-Correlation-ID`, Load Balancing | Redis, `helpdesk-core` |
-| `services/helpdesk-core` | Java 21, Spring Boot, JPA | Planifié (Phase 2) | Users, RBAC, Tickets, Machine à états, Catégories, Commentaires, Historique, Compétences, Outbox, Idempotence, Validation suggestions IA | PostgreSQL (`helpdesk_core`), Redis, RabbitMQ |
+| `services/helpdesk-core` | Java 21, Spring Boot 3.5.16, JPA, Flyway | **Implémenté (Phase 2)** | Users, Auth JWT/Refresh, RBAC, Tickets, Machine à états, Catégories, Commentaires, Historique, Compétences, Outbox table, OpenAPI, JUnit 5 + Cucumber `@api` | PostgreSQL (`helpdesk_core`) ; Redis & RabbitMQ en Phases 5/7 |
 | `services/notification-service` | Java 21, Spring Boot | Planifié (Phase 5) | Consommation événements RabbitMQ, notifications in-app, simulation e-mail locale (Mailpit), retries & DLQ | RabbitMQ, PostgreSQL (`notifications`), Mailpit |
 | `services/ai-platform` | Python 3.12, FastAPI, LangGraph, MCP, A2A | Planifié (Phase 6) | Orchestration asynchrone, Triage/Assignment/Diagnostic Agents (A2A), Serveur MCP read-only, abstraction Ollama (`qwen2.5:3b`) | RabbitMQ, Ollama, PostgreSQL (`ai_platform`), `helpdesk-core` (REST) |
 

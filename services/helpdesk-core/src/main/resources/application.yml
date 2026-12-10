@@ -10,11 +10,21 @@ spring:
       ddl-auto: validate
     open-in-view: false
     show-sql: false
+    properties:
+      hibernate:
+        default_schema: ${DB_SCHEMA:helpdesk_core}
   flyway:
     enabled: true
     schemas: helpdesk_core
     default-schema: helpdesk_core
     create-schemas: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:helpdesk_mq}
+    password: ${RABBITMQ_PASSWORD:local_dev_only_password}
+    publisher-confirm-type: correlated
+    publisher-returns: true
 
 server:
   port: ${HELPDESK_CORE_PORT:8082}
@@ -23,11 +33,27 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,circuitbreakers
   endpoint:
     health:
       probes:
         enabled: true
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      aiPlatform:
+        registerHealthIndicator: true
+        slidingWindowSize: 6
+        minimumNumberOfCalls: 3
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 2
+  bulkhead:
+    instances:
+      aiPlatform:
+        maxConcurrentCalls: 4
+        maxWaitDuration: 100ms
 
 app:
   jwt:
@@ -37,3 +63,10 @@ app:
     refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:8080}
+  outbox:
+    relay-enabled: ${OUTBOX_RELAY_ENABLED:true}
+    poll-interval-ms: 2000
+  ai:
+    base-url: ${AI_PLATFORM_URL:http://localhost:8084}
+    connect-timeout-ms: 2000
+    read-timeout-ms: 5000

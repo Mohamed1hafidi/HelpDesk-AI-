@@ -12,6 +12,9 @@ import com.helpdesk.core.dto.TicketDtos.TicketResponse;
 import com.helpdesk.core.dto.TicketDtos.UpdateStatusRequest;
 import com.helpdesk.core.dto.TicketDtos.UpdateTicketRequest;
 import com.helpdesk.core.security.UserPrincipal;
+import com.helpdesk.core.service.AiPlatformClient;
+import com.helpdesk.core.service.AiPlatformClient.DiagnosticTriggerResult;
+import com.helpdesk.core.service.IdempotencyService;
 import com.helpdesk.core.service.TicketService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -29,6 +32,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -38,18 +42,33 @@ import org.springframework.web.bind.annotation.RestController;
 public class TicketController {
 
     private final TicketService ticketService;
+    private final IdempotencyService idempotencyService;
+    private final AiPlatformClient aiPlatformClient;
 
-    public TicketController(TicketService ticketService) {
+    public TicketController(
+        TicketService ticketService,
+        IdempotencyService idempotencyService,
+        AiPlatformClient aiPlatformClient
+    ) {
         this.ticketService = ticketService;
+        this.idempotencyService = idempotencyService;
+        this.aiPlatformClient = aiPlatformClient;
     }
 
     @PostMapping
     public ResponseEntity<TicketResponse> create(
         @Valid @RequestBody CreateTicketRequest request,
+        @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
         @AuthenticationPrincipal UserPrincipal principal
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-            .body(ticketService.createTicket(request, principal));
+        return idempotencyService.execute(
+            idempotencyKey,
+            "POST:/api/tickets:" + principal.getId(),
+            request,
+            TicketResponse.class,
+            HttpStatus.CREATED,
+            () -> ticketService.createTicket(request, principal)
+        );
     }
 
     @GetMapping
@@ -89,9 +108,29 @@ public class TicketController {
     public ResponseEntity<TicketResponse> assign(
         @PathVariable UUID id,
         @Valid @RequestBody AssignTicketRequest request,
+        @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
         @AuthenticationPrincipal UserPrincipal principal
     ) {
-        return ResponseEntity.ok(ticketService.assignTechnician(id, request.technicianId(), principal));
+        return idempotencyService.execute(
+            idempotencyKey,
+            "POST:/api/tickets/" + id + "/assign",
+            request,
+            TicketResponse.class,
+            HttpStatus.OK,
+            () -> ticketService.assignTechnician(id, request.technicianId(), principal)
+        );
+    }
+
+    @PostMapping("/{id}/diagnostic")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TECHNICIAN')")
+    public ResponseEntity<DiagnosticTriggerResult> requestDiagnostic(
+        @PathVariable UUID id,
+        @RequestHeader(value = "X-Correlation-ID", required = false) String correlationId,
+        @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        ticketService.recordDiagnosticRequest(id, principal);
+        DiagnosticTriggerResult result = aiPlatformClient.triggerDiagnostic(id, correlationId);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(result);
     }
 
     @PatchMapping("/{id}/status")

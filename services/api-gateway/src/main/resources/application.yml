@@ -8,6 +8,10 @@ spring:
           default-filters:
             - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
           routes:
+            - id: notification-service-api
+              uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/notifications/**
             - id: helpdesk-core-api
               uri: ${HELPDESK_CORE_URL:http://localhost:8082}
               predicates:

@@ -2,7 +2,7 @@
 
 > **Document d'architecture vivant obligatoire.**  
 > Avant de modifier ou créer un composant, inspecter ce fichier puis le mettre à jour à chaque évolution d'architecture.  
-> **Phase actuelle :** Phase 2 terminée (`services/helpdesk-core` implémenté et testé) — prêt pour Phase 3 (`frontend/nextjs-app`).
+> **Phase actuelle :** Phase 3 terminée (`frontend/nextjs-app` implémenté et buildé) — prêt pour Phase 4 (Docker & Infrastructure de base).
 
 ---
 
@@ -21,6 +21,11 @@ helpdesk-ai/
 │   │   └── ai-mcp-a2a-architecture.md    # Workflow LangGraph, Ollama, MCP Server, protocole A2A
 │   └── devops/
 │       └── workshops-mapping.md          # Cartographie des 7 ateliers (Dr. BOUKIL) + stratégie 16 Go RAM
+├── .github/
+│   └── workflows/
+│       └── frontend-ci.yml               # Pipeline CI Next.js (Atelier 3)
+├── frontend/
+│   └── nextjs-app/                       # Interface Next.js App Router + TypeScript + Tests node:test
 ├── services/
 │   └── helpdesk-core/                    # Microservice cœur Java 21 / Spring Boot (JWT, RBAC, Tickets, Outbox, Flyway, Tests)
 ├── .dockerignore                         # Exclusions contexte Docker (Atelier 5)
@@ -30,9 +35,8 @@ helpdesk-ai/
 └── README.md                             # Documentation principale du projet
 ```
 
-### Composants planifiés (Phases 3 à 10 — non encore créés)
+### Composants planifiés (Phases 4 à 10 — non encore créés)
 - `services/api-gateway/` (Phase 4 / 7)
-- `frontend/nextjs-app/` (Phase 3)
 - `compose.yaml` & `infrastructure/nginx/` (Phase 4)
 - `services/notification-service/` (Phase 5)
 - `services/ai-platform/` (orchestrator, agents `triage`, `assignment`, `diagnostic`, `mcp-server`, `a2a`) (Phase 6)
@@ -47,7 +51,7 @@ helpdesk-ai/
 
 | Service | Technologie cible | Statut | Responsabilités | Dépendances |
 |---|---|---|---|---|
-| `frontend/nextjs-app` | Next.js (App Router, TS) | Planifié (Phase 3) | Dashboards par rôle (`EMPLOYEE`, `TECHNICIAN`, `ADMIN`), création/suivi tickets | `api-gateway` (via NGINX) |
+| `frontend/nextjs-app` | Next.js 15 (App Router, TS, Tailwind) | **Implémenté (Phase 3)** | Login/Register, dashboards par rôle (`EMPLOYEE`, `TECHNICIAN`, `ADMIN`), création/suivi/réouverture tickets, tests `node --test` | `helpdesk-core` (puis `api-gateway` via NGINX) |
 | `services/api-gateway` | Java 21, Spring Cloud Gateway | Planifié (Phase 2/7) | Routage central, validation JWT, Rate Limiting Redis, `X-Correlation-ID`, Load Balancing | Redis, `helpdesk-core` |
 | `services/helpdesk-core` | Java 21, Spring Boot 3.5.16, JPA, Flyway | **Implémenté (Phase 2)** | Users, Auth JWT/Refresh, RBAC, Tickets, Machine à états, Catégories, Commentaires, Historique, Compétences, Outbox table, OpenAPI, JUnit 5 + Cucumber `@api` | PostgreSQL (`helpdesk_core`) ; Redis & RabbitMQ en Phases 5/7 |
 | `services/notification-service` | Java 21, Spring Boot | Planifié (Phase 5) | Consommation événements RabbitMQ, notifications in-app, simulation e-mail locale (Mailpit), retries & DLQ | RabbitMQ, PostgreSQL (`notifications`), Mailpit |

@@ -55,7 +55,7 @@
 - [x] **Phase 0** — Audit environnement & analyse des 7 ateliers DevOps
 - [x] **Phase 1** — Architecture, conception DB, documentation, Git Flow (`main` / `develop`)
 - [x] **Phase 2** — `helpdesk-core` (Auth JWT/RBAC, CRUD, validation, tests JUnit 5 & Cucumber API)
-- [ ] **Phase 3** — Frontend Next.js & tests E2E Selenium
+- [x] **Phase 3** — Frontend Next.js & tests unitaires `node:test` (Selenium E2E intégré avec Docker en Phase 4/10)
 - [ ] **Phase 4** — Dockerfiles multi-stage non-root (`UID 10001`) & `compose.yaml` par profils
 - [ ] **Phase 5** — RabbitMQ, Outbox, `notification-service`, Idempotency-Key, Resilience4j
 - [ ] **Phase 6** — AI Platform (Ollama, LangGraph, Triage/Assignment/Diagnostic, MCP, A2A)

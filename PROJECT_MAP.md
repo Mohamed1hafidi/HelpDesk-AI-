@@ -2,7 +2,7 @@
 
 > **Document d'architecture vivant obligatoire.**  
 > Avant de modifier ou créer un composant, inspecter ce fichier puis le mettre à jour à chaque évolution d'architecture.  
-> **Phase actuelle :** Phase 4 terminée (`api-gateway`, Dockerfiles non-root, NGINX, `compose.yaml` par profils) — prêt pour Phase 5 (Communication distribuée & Résilience).
+> **Phase actuelle :** Phase 5 terminée (RabbitMQ, Outbox Relay, `notification-service`, `Idempotency-Key`, Resilience4j) — prêt pour Phase 6 (`services/ai-platform`).
 
 ---
 
@@ -33,8 +33,9 @@ helpdesk-ai/
 ├── frontend/
 │   └── nextjs-app/                       # Interface Next.js App Router + TypeScript + Tests node:test
 ├── services/
-│   ├── api-gateway/                      # Spring Cloud Gateway (Java 21, routage /api/**, X-Correlation-ID, Dockerfile)
-│   └── helpdesk-core/                    # Microservice cœur Java 21 / Spring Boot (JWT, RBAC, Tickets, Outbox, Flyway, Dockerfile)
+│   ├── api-gateway/                      # Spring Cloud Gateway (Java 21, routage /api/** + /api/notifications/**, X-Correlation-ID, Dockerfile)
+│   ├── helpdesk-core/                    # Microservice cœur Java 21 / Spring Boot (JWT, RBAC, Tickets, Outbox Relay, Idempotence, Resilience4j, Flyway)
+│   └── notification-service/             # Microservice Notifications Java 21 / Spring Boot (RabbitMQ DLQ, Mailpit, Idempotence, Flyway)
 ├── compose.yaml                          # Orchestration locale par profils (infra, core)
 ├── .dockerignore                         # Exclusions contexte Docker (Atelier 5)
 ├── .env.example                          # Variables d'environnement locales (placeholders uniquement)
@@ -43,8 +44,7 @@ helpdesk-ai/
 └── README.md                             # Documentation principale du projet
 ```
 
-### Composants planifiés (Phases 5 à 10 — non encore créés)
-- `services/notification-service/` (Phase 5)
+### Composants planifiés (Phases 6 à 10 — non encore créés)
 - `services/ai-platform/` (orchestrator, agents `triage`, `assignment`, `diagnostic`, `mcp-server`, `a2a`) (Phase 6)
 - `infrastructure/postgres/` (replication & shards) (Phase 8)
 - `infrastructure/monitoring/` (Prometheus, Grafana, Loki, Tempo) (Phase 9)
@@ -59,8 +59,8 @@ helpdesk-ai/
 |---|---|---|---|---|
 | `frontend/nextjs-app` | Next.js 15 (App Router, TS, Tailwind) | **Implémenté (Phase 3)** | Login/Register, dashboards par rôle (`EMPLOYEE`, `TECHNICIAN`, `ADMIN`), création/suivi/réouverture tickets, tests `node --test` | `helpdesk-core` (puis `api-gateway` via NGINX) |
 | `services/api-gateway` | Java 21, Spring Cloud Gateway | **Implémenté (Phase 4 — socle)** | Routage `/api/**`, `X-Correlation-ID`, health probes ; Rate Limiting Redis en Phase 7 | `helpdesk-core` (Redis en Phase 7) |
-| `services/helpdesk-core` | Java 21, Spring Boot 3.5.16, JPA, Flyway | **Implémenté (Phase 2)** | Users, Auth JWT/Refresh, RBAC, Tickets, Machine à états, Catégories, Commentaires, Historique, Compétences, Outbox table, OpenAPI, JUnit 5 + Cucumber `@api` | PostgreSQL (`helpdesk_core`) ; Redis & RabbitMQ en Phases 5/7 |
-| `services/notification-service` | Java 21, Spring Boot | Planifié (Phase 5) | Consommation événements RabbitMQ, notifications in-app, simulation e-mail locale (Mailpit), retries & DLQ | RabbitMQ, PostgreSQL (`notifications`), Mailpit |
+| `services/helpdesk-core` | Java 21, Spring Boot 3.5.16, JPA, Flyway, Resilience4j | **Implémenté (Phases 2 & 5)** | Users, Auth JWT/Refresh, RBAC, Tickets, Machine à états, Outbox Relay, `Idempotency-Key`, CircuitBreaker `aiPlatform`, OpenAPI, JUnit 5 + Testcontainers + Cucumber `@api` | PostgreSQL (`helpdesk_core`), RabbitMQ (`helpdesk.events`) ; Redis en Phase 7 |
+| `services/notification-service` | Java 21, Spring Boot 3.5.16, AMQP, Mail | **Implémenté (Phase 5)** | Consommation idempotente (`processed_events`), notifications in-app, simulation e-mail locale (Mailpit), retries & DLQ (`notification.dlq`) | RabbitMQ, PostgreSQL (`notifications`), Mailpit |
 | `services/ai-platform` | Python 3.12, FastAPI, LangGraph, MCP, A2A | Planifié (Phase 6) | Orchestration asynchrone, Triage/Assignment/Diagnostic Agents (A2A), Serveur MCP read-only, abstraction Ollama (`qwen2.5:3b`) | RabbitMQ, Ollama, PostgreSQL (`ai_platform`), `helpdesk-core` (REST) |
 
 ---

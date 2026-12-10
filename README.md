@@ -57,7 +57,7 @@
 - [x] **Phase 2** — `helpdesk-core` (Auth JWT/RBAC, CRUD, validation, tests JUnit 5 & Cucumber API)
 - [x] **Phase 3** — Frontend Next.js & tests unitaires `node:test` (Selenium E2E intégré avec Docker en Phase 4/10)
 - [x] **Phase 4** — Dockerfiles multi-stage non-root (`UID 10001`), `api-gateway`, NGINX & `compose.yaml` par profils (`infra`, `core`)
-- [ ] **Phase 5** — RabbitMQ, Outbox, `notification-service`, Idempotency-Key, Resilience4j
+- [x] **Phase 5** — RabbitMQ (`helpdesk.events` & DLQ), Transactional Outbox Relay, `notification-service` + Mailpit, `Idempotency-Key`, Resilience4j Circuit Breaker
 - [ ] **Phase 6** — AI Platform (Ollama, LangGraph, Triage/Assignment/Diagnostic, MCP, A2A)
 - [ ] **Phase 7** — Redis Cache-Aside, Rate Limiting, Indexation `EXPLAIN ANALYZE`, NGINX CDN-like, k6
 - [ ] **Phase 8** — PostgreSQL Primary/Replica, Sharding & Consistent Hashing

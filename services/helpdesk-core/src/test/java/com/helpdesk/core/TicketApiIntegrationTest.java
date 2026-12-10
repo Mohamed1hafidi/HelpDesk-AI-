@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.helpdesk.core.domain.entity.User;
 import com.helpdesk.core.domain.enums.Role;
 import com.helpdesk.core.repository.CommentRepository;
+import com.helpdesk.core.repository.IdempotencyRecordRepository;
 import com.helpdesk.core.repository.OutboxEventRepository;
 import com.helpdesk.core.repository.RefreshTokenRepository;
 import com.helpdesk.core.repository.TechnicianSkillRepository;
@@ -52,6 +53,8 @@ class TicketApiIntegrationTest {
     @Autowired
     private OutboxEventRepository outboxRepository;
     @Autowired
+    private IdempotencyRecordRepository idempotencyRepository;
+    @Autowired
     private TechnicianSkillRepository skillRepository;
     @Autowired
     private RefreshTokenRepository refreshTokenRepository;
@@ -68,6 +71,7 @@ class TicketApiIntegrationTest {
         historyRepository.deleteAll();
         commentRepository.deleteAll();
         outboxRepository.deleteAll();
+        idempotencyRepository.deleteAll();
         ticketRepository.deleteAll();
         skillRepository.deleteAll();
         refreshTokenRepository.deleteAll();
@@ -208,6 +212,58 @@ class TicketApiIntegrationTest {
         mockMvc.perform(get("/v3/api-docs"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.info.title").value("HelpDesk AI Core API"));
+    }
+
+    @Test
+    void enforcesIdempotencyKeyAndDiagnosticFallback() throws Exception {
+        Map<String, Object> payload = Map.of(
+            "title", "Repeated network outage ticket",
+            "description", "Testing idempotency key deduplication on ticket creation.",
+            "categoryCode", "NETWORK",
+            "priority", "HIGH"
+        );
+        String json = objectMapper.writeValueAsString(payload);
+
+        MvcResult first = mockMvc.perform(post("/api/tickets")
+                .header("Authorization", "Bearer " + employeeToken)
+                .header("Idempotency-Key", "idem-http-001")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        String createdId = objectMapper.readTree(first.getResponse().getContentAsString()).get("id").asText();
+
+        // Duplicate request with identical Idempotency-Key returns same ticket ID without creating a 2nd row
+        mockMvc.perform(post("/api/tickets")
+                .header("Authorization", "Bearer " + employeeToken)
+                .header("Idempotency-Key", "idem-http-001")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.id").value(createdId));
+
+        org.junit.jupiter.api.Assertions.assertEquals(1L, ticketRepository.count());
+
+        // Same key with modified payload is rejected -> 409 Conflict
+        mockMvc.perform(post("/api/tickets")
+                .header("Authorization", "Bearer " + employeeToken)
+                .header("Idempotency-Key", "idem-http-001")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "title", "Modified ticket payload",
+                    "description", "Different description should trigger 409 Conflict.",
+                    "categoryCode", "NETWORK",
+                    "priority", "LOW"
+                ))))
+            .andExpect(status().isConflict());
+
+        // Diagnostic fallback returns 202 Accepted even when AI Platform is down
+        mockMvc.perform(post("/api/tickets/" + createdId + "/diagnostic")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isAccepted())
+            .andExpect(jsonPath("$.aiAccepted").value(false))
+            .andExpect(jsonPath("$.status").value("DEGRADED_FALLBACK"));
     }
 
     private String loginAndGetAccessToken(String email, String password) throws Exception {

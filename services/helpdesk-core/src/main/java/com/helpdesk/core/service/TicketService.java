@@ -360,6 +360,13 @@ public class TicketService {
             .toList();
     }
 
+    @Transactional
+    public void recordDiagnosticRequest(UUID ticketId, UserPrincipal principal) {
+        Ticket ticket = findTicketOrThrow(ticketId);
+        enforceStatusUpdateAccess(ticket, principal);
+        enqueueOutboxEvent(ticket, "DiagnosticRequested", "ai.diagnostic.requested");
+    }
+
     private void enforceReadAccess(Ticket ticket, UserPrincipal principal) {
         if (principal.getRole() == Role.ADMIN) {
             return;
@@ -425,16 +432,19 @@ public class TicketService {
 
     private void enqueueOutboxEvent(Ticket ticket, String eventType, String routingKey) {
         try {
-            String payload = objectMapper.writeValueAsString(Map.of(
-                "ticketId", ticket.getId().toString(),
-                "reference", ticket.getReference(),
-                "title", ticket.getTitle(),
-                "status", ticket.getStatus().name(),
-                "priority", ticket.getPriority().name(),
-                "categoryCode", ticket.getCategory() != null ? ticket.getCategory().getCode() : "OTHER",
-                "creatorId", ticket.getCreator().getId().toString(),
-                "technicianId", ticket.getTechnician() != null ? ticket.getTechnician().getId().toString() : ""
-            ));
+            Map<String, Object> eventBody = new java.util.LinkedHashMap<>();
+            eventBody.put("ticketId", ticket.getId().toString());
+            eventBody.put("reference", ticket.getReference());
+            eventBody.put("title", ticket.getTitle());
+            eventBody.put("description", ticket.getDescription());
+            eventBody.put("status", ticket.getStatus().name());
+            eventBody.put("priority", ticket.getPriority().name());
+            eventBody.put("categoryCode", ticket.getCategory() != null ? ticket.getCategory().getCode() : "OTHER");
+            eventBody.put("creatorId", ticket.getCreator().getId().toString());
+            eventBody.put("creatorEmail", ticket.getCreator().getEmail());
+            eventBody.put("technicianId", ticket.getTechnician() != null ? ticket.getTechnician().getId().toString() : "");
+            eventBody.put("technicianEmail", ticket.getTechnician() != null ? ticket.getTechnician().getEmail() : "");
+            String payload = objectMapper.writeValueAsString(eventBody);
             outboxRepository.save(new OutboxEvent("TICKET", ticket.getId().toString(), eventType, routingKey, payload));
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("Failed to serialize outbox payload", ex);

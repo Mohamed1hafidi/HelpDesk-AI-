@@ -1,0 +1,85 @@
+# HelpDesk AI — Intelligent Incident Management Platform
+
+> Plateforme IT HelpDesk intelligente combinant microservices Java 21 / Spring Boot, Next.js, agents IA locaux (LangGraph, Ollama, MCP, A2A), systèmes distribués, observabilité et chaîne DevOps complète — **100 % gratuite et exécutable localement**.
+
+<!-- Badge CI à activer lors de la publication sur GitHub (Atelier 6) -->
+<!-- ![CI](https://github.com/<utilisateur>/helpdesk-ai/actions/workflows/ci.yml/badge.svg) -->
+
+---
+
+## 1. Objectifs du projet
+
+1. Fournir un HelpDesk complet et sécurisé avec gestion des rôles (**`EMPLOYEE`**, **`TECHNICIAN`**, **`ADMIN`**), machine à états stricte des tickets, historique d'audit et validation métier déterministe.
+2. Intégrer **3 agents IA spécialisés** (*Triage*, *Assignment*, *Diagnostic*) fonctionnant **100 % en local** via **Ollama** (`qwen2.5:3b` sur CPU), collaborant via le **protocole A2A** et consultant des outils en lecture seule via un **serveur MCP**.
+3. Garantir que la plateforme reste **pleinement utilisable même lorsque l'IA est indisponible** (RabbitMQ asynchrone, Transactional Outbox, Circuit Breakers Resilience4j, revue humaine).
+4. Démontrer de manière transparente les concepts clés des **systèmes distribués** (Load Balancing, cache CDN-like, Redis Cache-Aside, Rate Limiting distribué, HPA, Indexation PostgreSQL, Réplication, Sharding, Consistent Hashing, Eventual Consistency, DLQ, Idempotence, Observabilité).
+5. Aligner intégralement les livrables sur les **7 ateliers DevOps (Dr. BOUKIL)** : Git, Git Flow & SemVer, GitHub Actions & Jenkins local, Docker multi-stage & Compose, tests Cucumber/Selenium, et déploiement Kubernetes sur Minikube.
+
+---
+
+## 2. Contrainte financière & matérielle
+
+- **Coût : 0 € obligatoire** — Aucune API payante, aucun cloud payant, aucune carte bancaire requise.
+- **Cible matérielle** : ordinateur portable **16 Go RAM / Intel Core i5 / iGPU / 512 Go SSD** sous Windows + WSL2.
+- **Exécution par profils** : les composants sont démarrés par sous-ensembles (`infra`, `core`, `ai`, `db-dist`, `observability`, `ci`) pour ne jamais saturer la RAM.
+
+---
+
+## 3. Architecture & Documentation
+
+- **Carte vivante du projet** : [PROJECT_MAP.md](PROJECT_MAP.md)
+- **Architecture système, microservices & Réel vs Simulé** : [docs/architecture/overview.md](docs/architecture/overview.md)
+- **Conception base de données, ER & machine à états** : [docs/database/database-design.md](docs/database/database-design.md)
+- **Agents IA, MCP & A2A** : [docs/ai-agents/ai-mcp-a2a-architecture.md](docs/ai-agents/ai-mcp-a2a-architecture.md)
+- **Systèmes distribués (13 concepts)** : [docs/distributed-systems/distributed-systems-matrix.md](docs/distributed-systems/distributed-systems-matrix.md)
+- **Mapping des 7 ateliers DevOps & budget RAM** : [docs/devops/workshops-mapping.md](docs/devops/workshops-mapping.md)
+
+---
+
+## 4. Stack technologique retenue
+
+| Couche | Technologies |
+|---|---|
+| **Backend & Gateway** | Java 21, Spring Boot 3, Spring Cloud Gateway, Spring Data JPA, Resilience4j |
+| **Frontend** | Next.js (App Router, TypeScript), NGINX (reverse proxy + cache statique local) |
+| **Données & Messaging** | PostgreSQL 16, Redis 7, RabbitMQ 3.13, Mailpit (simulation SMTP locale) |
+| **IA locale & Protocoles** | Python 3.12, FastAPI, LangGraph, Ollama (`qwen2.5:3b`), `mcp` SDK, `a2a-sdk` |
+| **Tests** | JUnit 5, Mockito, Testcontainers, Cucumber (Gherkin FR), Selenium WebDriver, k6 |
+| **Observabilité** | Prometheus, Grafana, Loki, OpenTelemetry, Grafana Tempo |
+| **DevOps & Orchestration** | Git (Git Flow), Docker & Docker Compose, Minikube (Kubernetes), Jenkins local, GitHub Actions, Trivy |
+
+---
+
+## 5. Feuille de route et état d'avancement
+
+- [x] **Phase 0** — Audit environnement & analyse des 7 ateliers DevOps
+- [x] **Phase 1** — Architecture, conception DB, documentation, Git Flow (`main` / `develop`)
+- [ ] **Phase 2** — `helpdesk-core` (Auth JWT/RBAC, CRUD, validation, tests JUnit 5 & Cucumber API)
+- [ ] **Phase 3** — Frontend Next.js & tests E2E Selenium
+- [ ] **Phase 4** — Dockerfiles multi-stage non-root (`UID 10001`) & `compose.yaml` par profils
+- [ ] **Phase 5** — RabbitMQ, Outbox, `notification-service`, Idempotency-Key, Resilience4j
+- [ ] **Phase 6** — AI Platform (Ollama, LangGraph, Triage/Assignment/Diagnostic, MCP, A2A)
+- [ ] **Phase 7** — Redis Cache-Aside, Rate Limiting, Indexation `EXPLAIN ANALYZE`, NGINX CDN-like, k6
+- [ ] **Phase 8** — PostgreSQL Primary/Replica, Sharding & Consistent Hashing
+- [ ] **Phase 9** — Observabilité (Prometheus, Grafana, Loki, OpenTelemetry + Tempo)
+- [ ] **Phase 10** — Minikube Kubernetes + CI/CD (Jenkins local & GitHub Actions GHCR/Smoke)
+- [ ] **Phase 11** — Validation finale complète & support de démonstration
+
+---
+
+## 6. Prérequis & Démarrage (à venir dès Phase 2 / Phase 4)
+
+1. Copier `.env.example` vers `.env` et renseigner des valeurs locales uniquement :
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+2. Prérequis logiciels cibles : Git, Docker Desktop (WSL2), Java 21 (ou build via Docker), Node.js 22+, Python 3.12 (ou conteneur Docker), Minikube & `kubectl` (Phase 10), Ollama (Phase 6).
+
+---
+
+## 7. Limites connues et transparence
+
+- **CDN** : le cache statique NGINX démontre localement les en-têtes `Cache-Control` et `HIT/MISS`, sans réseau mondial de points de présence (PoP).
+- **Réplication & Sharding** : exécutés sur un seul hôte local à des fins pédagogiques (tolérance de panne physique non couverte).
+- **Secrets Kubernetes** : encodés en base64 dans Minikube (non chiffrés au repos par défaut), jamais commités dans Git.
+- **Atelier 5** : les pages 50–54 du manuel n'étant pas présentes dans l'extrait PDF fourni, seule la partie inspectée (pages 39–49) est référencée.

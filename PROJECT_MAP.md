@@ -1,0 +1,108 @@
+# PROJECT_MAP.md — HelpDesk AI
+
+> **Document d'architecture vivant obligatoire.**  
+> Avant de modifier ou créer un composant, inspecter ce fichier puis le mettre à jour à chaque évolution d'architecture.  
+> **Phase actuelle :** Phase 1 — Architecture & Fondation du dépôt (aucun code applicatif généré à ce stade).
+
+---
+
+## 1. Structure actuelle du dépôt
+
+```text
+helpdesk-ai/
+├── docs/
+│   ├── architecture/
+│   │   └── overview.md                   # Architecture système, microservices, déploiement, CI/CD, Réel vs Simulé
+│   ├── database/
+│   │   └── database-design.md            # ER diagram, ownership, machine à états, index, réplication/sharding
+│   ├── distributed-systems/
+│   │   └── distributed-systems-matrix.md # Flux RabbitMQ + matrice des 13 concepts (13.1 à 13.13)
+│   ├── ai-agents/
+│   │   └── ai-mcp-a2a-architecture.md    # Workflow LangGraph, Ollama, MCP Server, protocole A2A
+│   └── devops/
+│       └── workshops-mapping.md          # Cartographie des 7 ateliers (Dr. BOUKIL) + stratégie 16 Go RAM
+├── .dockerignore                         # Exclusions contexte Docker (Atelier 5)
+├── .env.example                          # Variables d'environnement locales (placeholders uniquement)
+├── .gitignore                            # Exclusions Git multi-stack + secrets (Atelier 1 & 5)
+├── PROJECT_MAP.md                        # Ce fichier
+└── README.md                             # Documentation principale du projet
+```
+
+### Composants planifiés (Phases 2 à 10 — non encore créés)
+- `services/helpdesk-core/` (Phase 2)
+- `services/api-gateway/` (Phase 2 / 7)
+- `frontend/nextjs-app/` (Phase 3)
+- `compose.yaml` & `infrastructure/nginx/` (Phase 4)
+- `services/notification-service/` (Phase 5)
+- `services/ai-platform/` (orchestrator, agents `triage`, `assignment`, `diagnostic`, `mcp-server`, `a2a`) (Phase 6)
+- `infrastructure/postgres/` (replication & shards) (Phase 8)
+- `infrastructure/monitoring/` (Prometheus, Grafana, Loki, Tempo) (Phase 9)
+- `infrastructure/kubernetes/`, `infrastructure/jenkins/`, `.github/workflows/` (Phase 10)
+- `tests/` (unit, integration, acceptance Cucumber/Selenium, k6 performance, resilience) (Phases 2–11)
+
+---
+
+## 2. Services et Responsabilités
+
+| Service | Technologie cible | Statut | Responsabilités | Dépendances |
+|---|---|---|---|---|
+| `frontend/nextjs-app` | Next.js (App Router, TS) | Planifié (Phase 3) | Dashboards par rôle (`EMPLOYEE`, `TECHNICIAN`, `ADMIN`), création/suivi tickets | `api-gateway` (via NGINX) |
+| `services/api-gateway` | Java 21, Spring Cloud Gateway | Planifié (Phase 2/7) | Routage central, validation JWT, Rate Limiting Redis, `X-Correlation-ID`, Load Balancing | Redis, `helpdesk-core` |
+| `services/helpdesk-core` | Java 21, Spring Boot, JPA | Planifié (Phase 2) | Users, RBAC, Tickets, Machine à états, Catégories, Commentaires, Historique, Compétences, Outbox, Idempotence, Validation suggestions IA | PostgreSQL (`helpdesk_core`), Redis, RabbitMQ |
+| `services/notification-service` | Java 21, Spring Boot | Planifié (Phase 5) | Consommation événements RabbitMQ, notifications in-app, simulation e-mail locale (Mailpit), retries & DLQ | RabbitMQ, PostgreSQL (`notifications`), Mailpit |
+| `services/ai-platform` | Python 3.12, FastAPI, LangGraph, MCP, A2A | Planifié (Phase 6) | Orchestration asynchrone, Triage/Assignment/Diagnostic Agents (A2A), Serveur MCP read-only, abstraction Ollama (`qwen2.5:3b`) | RabbitMQ, Ollama, PostgreSQL (`ai_platform`), `helpdesk-core` (REST) |
+
+---
+
+## 3. Propriété des données (*Database Ownership*)
+
+| Schéma PostgreSQL | Propriétaire exclusif | Entités principales |
+|---|---|---|
+| `helpdesk_core` | `helpdesk-core` | `users`, `categories`, `tickets`, `comments`, `ticket_history`, `technician_skills`, `refresh_tokens`, `idempotency_records`, `outbox_events` |
+| `notifications` | `notification-service` | `notifications`, `processed_events` |
+| `ai_platform` | `ai-platform` | `ai_agent_executions`, `agent_execution_steps`, `processed_events` |
+
+Voir le diagramme ER complet et la machine à états dans [database-design.md](docs/database/database-design.md).
+
+---
+
+## 4. Contrat d'API (Cible Phase 2+)
+
+| Domaine | Préfixe | Rôles autorisés | Notes |
+|---|---|---|---|
+| Auth | `/api/auth/**` | Public (`login`, `refresh`, `logout`) | Rate-limité au Gateway |
+| Tickets | `/api/tickets/**` | `EMPLOYEE` (siens), `TECHNICIAN` (assignés), `ADMIN` (tous) | `Idempotency-Key` sur création ; réouverture via `POST /api/tickets/{id}/reopen` |
+| Catégories | `/api/categories/**` | Lecture authentifiée ; écriture `ADMIN` | Caché dans Redis + invalidation |
+| Techniciens & Compétences | `/api/technicians/**` | `TECHNICIAN` (profil), `ADMIN` (gestion) | Charge calculée de façon déterministe |
+| Diagnostics & Stats | `/api/diagnostics/**`, `/api/admin/**` | `TECHNICIAN` / `ADMIN` | Historique IA consultable par `ADMIN` |
+| Endpoints internes IA | `/internal/ai/**` | Service-to-service (token interne) | Validation stricte avant mise à jour DB |
+| Santé & Métriques | `/actuator/health/**`, `/actuator/prometheus` | Interne / K8s probes | `liveness` & `readiness` distincts |
+
+---
+
+## 5. Événements RabbitMQ (Cible Phase 5+)
+
+- **Exchange principal** : `helpdesk.events` (`topic`, durable)
+- **Dead Letter Exchange** : `helpdesk.dlx` → queues `*.dlq`
+- **Routing keys prévues** :
+  - `ticket.created` (émis via Transactional Outbox → consommé par `ai-platform`)
+  - `ticket.updated`, `ticket.assigned`, `ticket.resolved` (consommés par `notification-service`)
+  - `ai.diagnostic.requested` (consommé par `ai-platform`)
+  - `ai.execution.failed`, `notification.requested`
+
+---
+
+## 6. Agents IA, MCP et A2A (Cible Phase 6)
+
+- **Agents A2A** (chacun avec sa *Agent Card* `/.well-known/agent.json`) : `Triage Agent`, `Assignment Agent`, `Diagnostic Agent`.
+- **Outils MCP (read-only)** : `get_service_health`, `get_kubernetes_pods`, `get_recent_logs`, `search_similar_tickets`, `get_ticket_history`, `search_knowledge_base`.
+- Détails complets : [ai-mcp-a2a-architecture.md](docs/ai-agents/ai-mcp-a2a-architecture.md).
+
+---
+
+## 7. Infrastructure, CI/CD et Observabilité (Cible Phases 4, 9, 10)
+
+- **Docker** : images multi-stage non-root (`UID 10001`), `compose.yaml` piloté par profils (`infra`, `core`, `ai`, `db-dist`, `observability`, `ci`).
+- **Kubernetes** : Minikube local (`Namespace`, `StatefulSet` PostgreSQL + PVC, `Deployment` + `initContainer` + probes + `RollingUpdate` + `securityContext`, Ingress NGINX, HPA).
+- **CI/CD** : Jenkins local + GitHub Actions (`.github/workflows/ci.yml` aligné Ateliers 3, 6 et 7).
+- **Observabilité** : Prometheus, Grafana, Loki, OpenTelemetry + Tempo/Jaeger.

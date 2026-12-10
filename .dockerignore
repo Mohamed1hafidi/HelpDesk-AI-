@@ -1,0 +1,33 @@
+# Version control & local docs
+.git
+.gitignore
+docs
+README.md
+PROJECT_MAP.md
+
+# Secrets & environment files (Atelier 5)
+.env
+.env.*
+
+# IDEs & OS
+.idea
+.vscode
+.DS_Store
+Thumbs.db
+
+# Logs & temporary files
+*.log
+*.tmp
+
+# Build artifacts & dependencies
+target
+**/target
+node_modules
+**/node_modules
+.next
+**/.next
+out
+.venv
+__pycache__
+.pytest_cache
+coverage

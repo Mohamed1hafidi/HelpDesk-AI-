@@ -2,7 +2,7 @@
 
 > **Document d'architecture vivant obligatoire.**  
 > Avant de modifier ou créer un composant, inspecter ce fichier puis le mettre à jour à chaque évolution d'architecture.  
-> **Phase actuelle :** Phase 3 terminée (`frontend/nextjs-app` implémenté et buildé) — prêt pour Phase 4 (Docker & Infrastructure de base).
+> **Phase actuelle :** Phase 4 terminée (`api-gateway`, Dockerfiles non-root, NGINX, `compose.yaml` par profils) — prêt pour Phase 5 (Communication distribuée & Résilience).
 
 ---
 
@@ -20,14 +20,22 @@ helpdesk-ai/
 │   ├── ai-agents/
 │   │   └── ai-mcp-a2a-architecture.md    # Workflow LangGraph, Ollama, MCP Server, protocole A2A
 │   └── devops/
-│       └── workshops-mapping.md          # Cartographie des 7 ateliers (Dr. BOUKIL) + stratégie 16 Go RAM
+│       ├── workshops-mapping.md          # Cartographie des 7 ateliers (Dr. BOUKIL) + stratégie 16 Go RAM
+│       └── docker-guide.md               # Guide opérationnel Docker & Compose (Ateliers 4 & 5)
+├── infrastructure/
+│   ├── nginx/
+│   │   └── nginx.conf                    # Reverse proxy :8080 (Next.js + API Gateway)
+│   └── postgres/
+│       └── init-schemas.sh               # Initialisation schémas isolés & rôles least-privilege
 ├── .github/
 │   └── workflows/
 │       └── frontend-ci.yml               # Pipeline CI Next.js (Atelier 3)
 ├── frontend/
 │   └── nextjs-app/                       # Interface Next.js App Router + TypeScript + Tests node:test
 ├── services/
-│   └── helpdesk-core/                    # Microservice cœur Java 21 / Spring Boot (JWT, RBAC, Tickets, Outbox, Flyway, Tests)
+│   ├── api-gateway/                      # Spring Cloud Gateway (Java 21, routage /api/**, X-Correlation-ID, Dockerfile)
+│   └── helpdesk-core/                    # Microservice cœur Java 21 / Spring Boot (JWT, RBAC, Tickets, Outbox, Flyway, Dockerfile)
+├── compose.yaml                          # Orchestration locale par profils (infra, core)
 ├── .dockerignore                         # Exclusions contexte Docker (Atelier 5)
 ├── .env.example                          # Variables d'environnement locales (placeholders uniquement)
 ├── .gitignore                            # Exclusions Git multi-stack + secrets (Atelier 1 & 5)
@@ -35,9 +43,7 @@ helpdesk-ai/
 └── README.md                             # Documentation principale du projet
 ```
 
-### Composants planifiés (Phases 4 à 10 — non encore créés)
-- `services/api-gateway/` (Phase 4 / 7)
-- `compose.yaml` & `infrastructure/nginx/` (Phase 4)
+### Composants planifiés (Phases 5 à 10 — non encore créés)
 - `services/notification-service/` (Phase 5)
 - `services/ai-platform/` (orchestrator, agents `triage`, `assignment`, `diagnostic`, `mcp-server`, `a2a`) (Phase 6)
 - `infrastructure/postgres/` (replication & shards) (Phase 8)
@@ -52,7 +58,7 @@ helpdesk-ai/
 | Service | Technologie cible | Statut | Responsabilités | Dépendances |
 |---|---|---|---|---|
 | `frontend/nextjs-app` | Next.js 15 (App Router, TS, Tailwind) | **Implémenté (Phase 3)** | Login/Register, dashboards par rôle (`EMPLOYEE`, `TECHNICIAN`, `ADMIN`), création/suivi/réouverture tickets, tests `node --test` | `helpdesk-core` (puis `api-gateway` via NGINX) |
-| `services/api-gateway` | Java 21, Spring Cloud Gateway | Planifié (Phase 2/7) | Routage central, validation JWT, Rate Limiting Redis, `X-Correlation-ID`, Load Balancing | Redis, `helpdesk-core` |
+| `services/api-gateway` | Java 21, Spring Cloud Gateway | **Implémenté (Phase 4 — socle)** | Routage `/api/**`, `X-Correlation-ID`, health probes ; Rate Limiting Redis en Phase 7 | `helpdesk-core` (Redis en Phase 7) |
 | `services/helpdesk-core` | Java 21, Spring Boot 3.5.16, JPA, Flyway | **Implémenté (Phase 2)** | Users, Auth JWT/Refresh, RBAC, Tickets, Machine à états, Catégories, Commentaires, Historique, Compétences, Outbox table, OpenAPI, JUnit 5 + Cucumber `@api` | PostgreSQL (`helpdesk_core`) ; Redis & RabbitMQ en Phases 5/7 |
 | `services/notification-service` | Java 21, Spring Boot | Planifié (Phase 5) | Consommation événements RabbitMQ, notifications in-app, simulation e-mail locale (Mailpit), retries & DLQ | RabbitMQ, PostgreSQL (`notifications`), Mailpit |
 | `services/ai-platform` | Python 3.12, FastAPI, LangGraph, MCP, A2A | Planifié (Phase 6) | Orchestration asynchrone, Triage/Assignment/Diagnostic Agents (A2A), Serveur MCP read-only, abstraction Ollama (`qwen2.5:3b`) | RabbitMQ, Ollama, PostgreSQL (`ai_platform`), `helpdesk-core` (REST) |

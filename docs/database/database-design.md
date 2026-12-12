@@ -207,7 +207,7 @@ stateDiagram-v2
 | `idx_outbox_pending` | `(created_at) WHERE status = 'PENDING'` | Index partiel : garde l'index minuscule même si des millions d'événements sont `PUBLISHED` | Quasi nul après publication |
 | `idx_history_ticket_created` | `(ticket_id, created_at DESC)` | Chronologie d'un ticket | Croissance proportionnelle aux événements |
 
-En Phase 7, chaque index clé sera évalué avant/après via `EXPLAIN ANALYZE` sur un jeu de données synthétique.
+En Phase 7, chaque index clé est évalué avant/après via `EXPLAIN ANALYZE` sur un jeu de données synthétique (50 000 tickets). Résultat mesuré : la requête `status = 'OPEN' ORDER BY created_at DESC LIMIT 20` passe de **5,581 ms (Seq Scan + Sort)** à **0,056 ms (Index Scan `idx_tickets_status_created`)**, soit ~100× plus rapide ; l'index partiel Outbox reste à **128 kB**. Détails, plans bruts et commande de reproduction : [`index-benchmark.md`](index-benchmark.md), script [`tests/performance/sql/index-benchmark.sql`](../../tests/performance/sql/index-benchmark.sql).
 
 ---
 

@@ -59,7 +59,7 @@
 - [x] **Phase 4** — Dockerfiles multi-stage non-root (`UID 10001`), `api-gateway`, NGINX & `compose.yaml` par profils (`infra`, `core`)
 - [x] **Phase 5** — RabbitMQ (`helpdesk.events` & DLQ), Transactional Outbox Relay, `notification-service` + Mailpit, `Idempotency-Key`, Resilience4j Circuit Breaker
 - [x] **Phase 6** — AI Platform (Ollama, LangGraph, Triage/Assignment/Diagnostic, MCP, A2A)
-- [ ] **Phase 7** — Redis Cache-Aside, Rate Limiting, Indexation `EXPLAIN ANALYZE`, NGINX CDN-like, k6
+- [x] **Phase 7** — Redis Cache-Aside, Rate Limiting, Indexation `EXPLAIN ANALYZE`, NGINX CDN-like, k6
 - [ ] **Phase 8** — PostgreSQL Primary/Replica, Sharding & Consistent Hashing
 - [ ] **Phase 9** — Observabilité (Prometheus, Grafana, Loki, OpenTelemetry + Tempo)
 - [ ] **Phase 10** — Minikube Kubernetes + CI/CD (Jenkins local & GitHub Actions GHCR/Smoke)
@@ -87,6 +87,21 @@ docker compose exec ollama ollama pull qwen2.5:3b
 
 - API IA (santé, agents A2A, outils MCP, exécutions) : `http://localhost:8084` (`/health`, `/a2a/<agent>/.well-known/agent-card.json`, `/api/ai/mcp/tools`, `/api/ai/executions`).
 - Si Ollama est indisponible, la plateforme reste utilisable : les tickets passent en revue humaine (`AI_FAILED`) sans bloquer le HelpDesk.
+
+---
+
+### Phase 7 — Cache Redis, Rate Limiting, CDN & k6
+
+```powershell
+# Redis est désormais requis par helpdesk-core et api-gateway (profil core)
+docker compose --profile core up --build -d
+```
+
+- **Cache-Aside** : `GET /api/categories` est mis en cache Redis (TTL 10 min) et invalidé à chaque écriture (`@CacheEvict`). Vérification : `docker exec omorgl-redis-1 redis-cli -a $env:REDIS_PASSWORD --scan --pattern 'helpdesk:cache:*'`.
+- **Rate Limiting** : limites par route (`auth` 5 req/s burst 10, création ticket 2/5, diagnostic IA 1/2, reste 20/40) ; au-delà, HTTP `429` + `Retry-After`. Métrique `gateway_requests_rate_limited` sur `http://localhost:8081/actuator/prometheus`.
+- **CDN-like** : NGINX cache `/_next/static/` et les assets avec `X-Cache-Status: MISS` puis `HIT` ; `/api/**` reste `no-store`.
+- **Indexation** : benchmark `EXPLAIN ANALYZE` (~100× plus rapide) — voir [docs/database/index-benchmark.md](docs/database/index-benchmark.md).
+- **Tests de charge** : scripts k6 et procédure dans [tests/performance/README.md](tests/performance/README.md).
 
 ---
 

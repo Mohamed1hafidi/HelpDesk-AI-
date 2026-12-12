@@ -131,13 +131,13 @@ flowchart LR
 | Composant / Fonctionnalité | Classification | Détail exact |
 |---|---|---|
 | API REST, RBAC JWT, Machine à états, CRUD | **Implémentation locale réelle** | Java 21 / Spring Boot / PostgreSQL |
-| Cache-Aside & Rate Limiting distribué | **Implémentation locale réelle** | Redis + Spring Cloud Gateway |
+| Cache-Aside & Rate Limiting distribué | **Implémentation locale réelle** | Redis Cache-Aside (catégories, TTL 10 min + invalidation) + Spring Cloud Gateway `RedisRateLimiter` (token bucket partagé, 429 + `Retry-After`) |
 | Broker asynchrone, Retry, DLQ, Outbox, Idempotence | **Implémentation locale réelle** | RabbitMQ + PostgreSQL |
 | Circuit Breakers | **Implémentation locale réelle** | Resilience4j |
 | Agents IA, LangGraph, Ollama, MCP, A2A | **Implémentation locale réelle** | Python + SDK officiels `mcp` & `a2a-sdk` + `qwen2.5:3b` CPU |
 | Tests Pyramide (JUnit 5, Cucumber Gherkin FR, Selenium) | **Implémentation locale réelle** | Exécutables localement et en CI |
 | Load Balancing & Horizontal Scaling | **Démonstration locale Kubernetes** | Minikube + Metrics Server + HPA (borné à 2–4 réplicas) |
-| CDN | **Prototype éducatif local (NGINX)** | Caching HTTP statique uniquement ; pas de réseau mondial PoP |
+| CDN | **Prototype éducatif local (NGINX)** | `proxy_cache` sur `/_next/static/` + assets avec `X-Cache-Status: MISS/HIT` ; pas de réseau mondial PoP ; `/api/**` en `no-store` |
 | Réplication PostgreSQL | **Démonstration locale fonctionnelle** | 1 Primary + 1 Replica sur la même machine |
 | Sharding & Consistent Hashing | **Prototype fonctionnel pédagogique** | 2 shards PostgreSQL locaux + Hash Ring avec vnodes + script rééquilibrage |
 | Livraison e-mail | **Simulation locale** | Mailpit (SMTP local) + table `notifications` |

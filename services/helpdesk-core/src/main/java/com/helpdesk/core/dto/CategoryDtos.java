@@ -3,6 +3,7 @@ package com.helpdesk.core.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.io.Serializable;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -35,6 +36,8 @@ public final class CategoryDtos {
         boolean active,
         Instant createdAt,
         Instant updatedAt
-    ) {
+    ) implements Serializable {
+
+        private static final long serialVersionUID = 1L;
     }
 }

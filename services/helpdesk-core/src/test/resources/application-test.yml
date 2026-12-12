@@ -19,6 +19,8 @@ app:
     secret: test-only-jwt-signing-secret-for-automated-tests-0123456789
     access-expiration-ms: 900000
     refresh-expiration-ms: 604800000
+  cache:
+    enabled: false
   outbox:
     relay-enabled: false
   ai:

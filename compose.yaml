@@ -13,12 +13,24 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?Définir POSTGRES_DB dans .env}
       POSTGRES_USER: ${POSTGRES_USER:?Définir POSTGRES_USER dans .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans .env}
+      POSTGRES_REPLICATION_USER: ${POSTGRES_REPLICATION_USER:-replicator}
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-local_dev_only_repl_password}
       HELPDESK_CORE_DB_USER: ${HELPDESK_CORE_DB_USER:?Définir HELPDESK_CORE_DB_USER dans .env}
       HELPDESK_CORE_DB_PASSWORD: ${HELPDESK_CORE_DB_PASSWORD:?Définir HELPDESK_CORE_DB_PASSWORD dans .env}
       NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:?Définir NOTIFICATION_DB_USER dans .env}
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Définir NOTIFICATION_DB_PASSWORD dans .env}
       AI_PLATFORM_DB_USER: ${AI_PLATFORM_DB_USER:?Définir AI_PLATFORM_DB_USER dans .env}
       AI_PLATFORM_DB_PASSWORD: ${AI_PLATFORM_DB_PASSWORD:?Définir AI_PLATFORM_DB_PASSWORD dans .env}
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - hot_standby=on
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -28,6 +40,87 @@ services:
       - reseau_interne
     mem_limit: 512m
     cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  postgres-replica:
+    image: postgres:16-alpine
+    profiles: ["db-dist"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      PGDATA: /var/lib/postgresql/data
+      PRIMARY_HOST: postgres
+      PRIMARY_PORT: 5432
+      POSTGRES_REPLICATION_USER: ${POSTGRES_REPLICATION_USER:-replicator}
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-local_dev_only_repl_password}
+    ports:
+      - "127.0.0.1:${POSTGRES_REPLICA_PORT:-5433}:5432"
+    volumes:
+      - donnees_replica:/var/lib/postgresql/data
+      - ./infrastructure/postgres/replica-entrypoint.sh:/usr/local/bin/replica-entrypoint.sh:ro
+    entrypoint: ["bash", "/usr/local/bin/replica-entrypoint.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - reseau_interne
+    mem_limit: 384m
+    cpus: 0.75
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  postgres-shard-0:
+    image: postgres:16-alpine
+    profiles: ["db-dist"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+    ports:
+      - "127.0.0.1:${POSTGRES_SHARD_0_PORT:-5434}:5432"
+    volumes:
+      - donnees_shard_0:/var/lib/postgresql/data
+      - ./infrastructure/postgres/shard-init.sql:/docker-entrypoint-initdb.d/01-shard.sql:ro
+    networks:
+      - reseau_interne
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  postgres-shard-1:
+    image: postgres:16-alpine
+    profiles: ["db-dist"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+    ports:
+      - "127.0.0.1:${POSTGRES_SHARD_1_PORT:-5435}:5432"
+    volumes:
+      - donnees_shard_1:/var/lib/postgresql/data
+      - ./infrastructure/postgres/shard-init.sql:/docker-entrypoint-initdb.d/01-shard.sql:ro
+    networks:
+      - reseau_interne
+    mem_limit: 256m
+    cpus: 0.5
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
@@ -100,6 +193,13 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD required}
+      DB_REPLICA_URL: jdbc:postgresql://postgres-replica:5432/${POSTGRES_DB}?currentSchema=helpdesk_core
+      DB_REPLICATION_ENABLED: ${DB_REPLICATION_ENABLED:-false}
+      SHARDING_ENABLED: ${SHARDING_ENABLED:-false}
+      SHARD_0_URL: jdbc:postgresql://postgres-shard-0:5432/${POSTGRES_DB}
+      SHARD_1_URL: jdbc:postgresql://postgres-shard-1:5432/${POSTGRES_DB}
+      SHARD_DB_USER: ${POSTGRES_USER}
+      SHARD_DB_PASSWORD: ${POSTGRES_PASSWORD}
       DB_USERNAME: ${HELPDESK_CORE_DB_USER}
       DB_PASSWORD: ${HELPDESK_CORE_DB_PASSWORD}
       RABBITMQ_HOST: rabbitmq
@@ -309,6 +409,9 @@ services:
 
 volumes:
   donnees_postgres:
+  donnees_replica:
+  donnees_shard_0:
+  donnees_shard_1:
   donnees_redis:
   donnees_rabbitmq:
   donnees_ollama:

@@ -21,6 +21,11 @@ app:
     refresh-expiration-ms: 604800000
   cache:
     enabled: false
+  datasource:
+    replication:
+      enabled: false
+  sharding:
+    enabled: false
   outbox:
     relay-enabled: false
   ai:

@@ -60,7 +60,7 @@
 - [x] **Phase 5** — RabbitMQ (`helpdesk.events` & DLQ), Transactional Outbox Relay, `notification-service` + Mailpit, `Idempotency-Key`, Resilience4j Circuit Breaker
 - [x] **Phase 6** — AI Platform (Ollama, LangGraph, Triage/Assignment/Diagnostic, MCP, A2A)
 - [x] **Phase 7** — Redis Cache-Aside, Rate Limiting, Indexation `EXPLAIN ANALYZE`, NGINX CDN-like, k6
-- [ ] **Phase 8** — PostgreSQL Primary/Replica, Sharding & Consistent Hashing
+- [x] **Phase 8** — PostgreSQL Primary/Replica, Sharding & Consistent Hashing
 - [ ] **Phase 9** — Observabilité (Prometheus, Grafana, Loki, OpenTelemetry + Tempo)
 - [ ] **Phase 10** — Minikube Kubernetes + CI/CD (Jenkins local & GitHub Actions GHCR/Smoke)
 - [ ] **Phase 11** — Validation finale complète & support de démonstration
@@ -102,6 +102,24 @@ docker compose --profile core up --build -d
 - **CDN-like** : NGINX cache `/_next/static/` et les assets avec `X-Cache-Status: MISS` puis `HIT` ; `/api/**` reste `no-store`.
 - **Indexation** : benchmark `EXPLAIN ANALYZE` (~100× plus rapide) — voir [docs/database/index-benchmark.md](docs/database/index-benchmark.md).
 - **Tests de charge** : scripts k6 et procédure dans [tests/performance/README.md](tests/performance/README.md).
+
+### Phase 8 - Réplication PostgreSQL, Sharding & Consistent Hashing
+
+```powershell
+# Primary + réplica streaming + 2 shards
+docker compose --profile infra --profile db-dist up -d postgres postgres-replica postgres-shard-0 postgres-shard-1
+
+# Démo réplication (rôle/pg_hba idempotents + read-after-write)
+pwsh ./tests/distributed/replication-demo.ps1
+
+# Comparaison clés déplacées : consistent hashing vs hash % N
+python tests/distributed/consistent-hashing-rebalance.py
+```
+
+- **Réplication streaming** : primary + standby (`pg_basebackup -R`, `.pgpass`), routage Spring des transactions `@Transactional(readOnly = true)` vers le réplica via `ReplicationRoutingDataSource` (`DB_REPLICATION_ENABLED=true`).
+- **Sharding applicatif** : `ticket_history` & `ai_agent_executions` répartis sur 2 instances selon `ticket_id` (`SHARDING_ENABLED=true`), endpoints `/internal/shards/*`.
+- **Consistent Hashing** : anneau SHA-256 + 100 virtual nodes ; ajout d'un 3e shard déplace ~35 % des clés contre ~66 % en `hash % N`.
+- Détails, mesures et limites : [docs/database/replication-sharding.md](docs/database/replication-sharding.md).
 
 ---
 

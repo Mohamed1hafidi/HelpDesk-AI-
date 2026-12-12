@@ -73,6 +73,18 @@ app:
   cache:
     enabled: ${CACHE_ENABLED:true}
     categories-ttl: ${CACHE_CATEGORIES_TTL:10m}
+  datasource:
+    replica-url: ${DB_REPLICA_URL:}
+    replication:
+      enabled: ${DB_REPLICATION_ENABLED:false}
+  sharding:
+    enabled: ${SHARDING_ENABLED:false}
+    shards: ${SHARD_NAMES:shard-0,shard-1}
+    virtual-nodes: ${SHARD_VIRTUAL_NODES:100}
+    shard-0-url: ${SHARD_0_URL:jdbc:postgresql://localhost:5434/helpdesk_ai}
+    shard-1-url: ${SHARD_1_URL:jdbc:postgresql://localhost:5435/helpdesk_ai}
+    username: ${SHARD_DB_USER:helpdesk_admin}
+    password: ${SHARD_DB_PASSWORD:local_dev_only_password}
   outbox:
     relay-enabled: ${OUTBOX_RELAY_ENABLED:true}
     poll-interval-ms: 2000

@@ -2,7 +2,7 @@
 
 > **Document d'architecture vivant obligatoire.**  
 > Avant de modifier ou créer un composant, inspecter ce fichier puis le mettre à jour à chaque évolution d'architecture.  
-> **Phase actuelle :** Phase 7 terminée (Redis Cache-Aside, Rate Limiting distribué au Gateway, cache CDN-like NGINX, benchmark `EXPLAIN ANALYZE`, suite k6) — prêt pour Phase 8 (Réplication PostgreSQL, Sharding & Consistent Hashing).
+> **Phase actuelle :** Phase 8 terminée (réplication PostgreSQL Primary/Replica, routage read-only Spring, sharding `ticket_history`/`ai_agent_executions`, consistent hashing SHA-256 + 100 vnodes) — prêt pour Phase 9 (Observabilité Prometheus, Grafana, Loki, OpenTelemetry + Tempo).
 
 ---
 
@@ -14,7 +14,8 @@ helpdesk-ai/
 │   ├── architecture/
 │   │   └── overview.md                   # Architecture système, microservices, déploiement, CI/CD, Réel vs Simulé
 │   ├── database/
-│   │   └── database-design.md            # ER diagram, ownership, machine à états, index, réplication/sharding
+│   │   ├── database-design.md            # ER diagram, ownership, machine à états, index, réplication/sharding
+│   │   └── replication-sharding.md       # Phase 8 : streaming replication, routage read-only, sharding & consistent hashing
 │   ├── distributed-systems/
 │   │   └── distributed-systems-matrix.md # Flux RabbitMQ + matrice des 13 concepts (13.1 à 13.13)
 │   ├── ai-agents/
@@ -29,7 +30,9 @@ helpdesk-ai/
 │   ├── nginx/
 │   │   └── nginx.conf                    # Reverse proxy :8080 + cache CDN-like (X-Cache-Status, no-store sur /api)
 │   └── postgres/
-│       └── init-schemas.sh               # Initialisation schémas isolés & rôles least-privilege
+│       ├── init-schemas.sh               # Schémas isolés, rôles least-privilege + rôle réplication WAL
+│       ├── replica-entrypoint.sh         # pg_basebackup + standby.signal/.pgpass (Phase 8)
+│       └── shard-init.sql                # Schéma helpdesk_shard sur shard-0 / shard-1 (Phase 8)
 ├── .github/
 │   └── workflows/
 │       ├── frontend-ci.yml               # Pipeline CI Next.js (Atelier 3)
@@ -42,8 +45,9 @@ helpdesk-ai/
 │   ├── notification-service/             # Spring Boot (RabbitMQ DLQ, Mailpit, Idempotence, Flyway)
 │   └── ai-platform/                      # FastAPI (Python 3.12), LangGraph, agents A2A, MCP read-only, Ollama, consumer RabbitMQ
 ├── tests/
-│   └── performance/                      # k6 (smoke, load, cache, rate-limit) + benchmark PostgreSQL EXPLAIN ANALYZE
-├── compose.yaml                          # Orchestration locale par profils (infra, core, ai)
+│   ├── performance/                      # k6 (smoke, load, cache, rate-limit) + benchmark PostgreSQL EXPLAIN ANALYZE
+│   └── distributed/                      # Phase 8 : démo réplication PowerShell + script consistent hashing
+├── compose.yaml                          # Orchestration locale par profils (infra, core, ai, db-dist)
 ├── .dockerignore                         # Exclusions contexte Docker (Atelier 5)
 ├── .env.example                          # Variables d'environnement locales (placeholders uniquement)
 ├── .gitignore                            # Exclusions Git multi-stack + secrets (Atelier 1 & 5)
@@ -51,11 +55,10 @@ helpdesk-ai/
 └── README.md                             # Documentation principale du projet
 ```
 
-### Composants planifiés (Phases 8 à 10 — non encore créés)
-- `infrastructure/postgres/` (replication & shards) (Phase 8)
+### Composants planifiés (Phases 9 à 10 — non encore créés)
 - `infrastructure/monitoring/` (Prometheus, Grafana, Loki, Tempo) (Phase 9)
 - `infrastructure/kubernetes/`, `infrastructure/jenkins/`, `.github/workflows/` (Phase 10)
-- `tests/` (acceptance Cucumber/Selenium, resilience) (Phases 8–11) ; suite k6 déjà créée en Phase 7.
+- `tests/` (acceptance Cucumber/Selenium, resilience) (Phases 9–11) ; k6 (Phase 7) et scripts distribués (Phase 8) déjà créés.
 
 ---
 
@@ -65,7 +68,7 @@ helpdesk-ai/
 |---|---|---|---|---|
 | `frontend/nextjs-app` | Next.js 15 (App Router, TS, Tailwind) | **Implémenté (Phase 3)** | Login/Register, dashboards par rôle (`EMPLOYEE`, `TECHNICIAN`, `ADMIN`), création/suivi/réouverture tickets, tests `node --test` | `helpdesk-core` (puis `api-gateway` via NGINX) |
 | `services/api-gateway` | Java 21, Spring Cloud Gateway, Redis | **Implémenté (Phases 4 & 7)** | Routage `/api/**`, `X-Correlation-ID`, Rate Limiting Redis par route (`429` + `Retry-After`), métrique Prometheus, health probes | `helpdesk-core`, Redis |
-| `services/helpdesk-core` | Java 21, Spring Boot 3.5.16, JPA, Flyway, Resilience4j, Redis Cache | **Implémenté (Phases 2, 5 & 7)** | Users, Auth JWT/Refresh, RBAC, Tickets, Machine à états, Outbox Relay, `Idempotency-Key`, CircuitBreaker `aiPlatform`, Cache-Aside catégories (TTL 10 min + invalidation), OpenAPI, JUnit 5 + Testcontainers (Postgres & Redis) + Cucumber `@api` | PostgreSQL (`helpdesk_core`), RabbitMQ (`helpdesk.events`), Redis |
+| `services/helpdesk-core` | Java 21, Spring Boot 3.5.16, JPA, Flyway, Resilience4j, Redis Cache, JDBC routing | **Implémenté (Phases 2, 5, 7 & 8)** | Users, Auth JWT/Refresh, RBAC, Tickets, Machine à états, Outbox Relay, `Idempotency-Key`, CircuitBreaker `aiPlatform`, Cache-Aside catégories (TTL 10 min + invalidation), routage transactions read-only vers réplica, sharding `ticket_history`/`ai_agent_executions` + consistent hashing, OpenAPI, JUnit 5 + Testcontainers (Postgres & Redis) + Cucumber `@api` | PostgreSQL (`helpdesk_core`), RabbitMQ (`helpdesk.events`), Redis |
 | `services/notification-service` | Java 21, Spring Boot 3.5.16, AMQP, Mail | **Implémenté (Phase 5)** | Consommation idempotente (`processed_events`), notifications in-app, simulation e-mail locale (Mailpit), retries & DLQ (`notification.dlq`) | RabbitMQ, PostgreSQL (`notifications`), Mailpit |
 | `services/ai-platform` | Python 3.12, FastAPI, LangGraph, MCP, A2A | **Implémenté (Phase 6)** | Orchestration asynchrone, Triage/Assignment/Diagnostic Agents (A2A), Serveur MCP read-only, abstraction Ollama (`qwen2.5:3b`), validation déterministe côté cœur via `/internal/ai/**` | RabbitMQ (`ai.triage.queue`, `ai.diagnostic.queue`), Ollama, PostgreSQL (`ai_platform`), `helpdesk-core` (REST interne) |
 
@@ -134,3 +137,12 @@ Voir le diagramme ER complet et la machine à états dans [database-design.md](d
 - **13.2 CDN-like (NGINX)** : `proxy_cache` sur `/_next/static/` (30 min) et assets statiques (10 min) avec `X-Cache-Status: MISS/HIT`, stale-while-revalidate et cache lock ; `/api/**` reste `Cache-Control: no-store`.
 - **13.6 Indexation** : benchmark 50 000 tickets via `EXPLAIN ANALYZE` ; `(status, created_at DESC)` fait passer la requête de **5,581 ms** à **0,056 ms** (~100×), index partiel Outbox **4,216 ms → 0,047 ms**. Script `tests/performance/sql/index-benchmark.sql`, résultats `docs/database/index-benchmark.md`.
 - **k6** : `tests/performance/k6/` (`smoke`, `load-tickets`, `cache-hit`, `rate-limit`) ; instructions dans `tests/performance/README.md`.
+
+---
+
+## 9. Réplication, Sharding & Consistent Hashing (Phase 8 — implémenté)
+
+- **13.7 Réplication streaming** : `postgres` (primary) + `postgres-replica` (`pg_basebackup -R`, `.pgpass`) sous profil `db-dist`. `ReplicationRoutingDataSource` route les transactions `@Transactional(readOnly = true)` vers `replica` et les écritures vers `primary`, sélection effectuée après le flag Spring grâce à `LazyConnectionDataSourceProxy`. Démo : `tests/distributed/replication-demo.ps1` (streaming, lag, read-after-write).
+- **13.8 Sharding** : `ShardRouter` + `ShardedStore` répartissent `helpdesk_shard.ticket_history` et `ai_agent_executions` sur `shard-0`/`shard-1` selon `ticket_id`. Endpoints `/internal/shards/*` ; `stats()` expose les comptes par shard. Activation `SHARDING_ENABLED=true`.
+- **13.9 Consistent Hashing** : anneau SHA-256 + 100 virtual nodes (`ConsistentHashRing`). Sur 10 000 clés, ajout d'un 3e shard déplace **35,11 %** des clés contre **65,94 %** en `hash % N` (1,88× moins). Script `tests/distributed/consistent-hashing-rebalance.py`.
+- **Tests** : `ConsistentHashRingTest`, `ReplicationRoutingDataSourceTest`, `ShardRouterIntegrationTest` (2 conteneurs PostgreSQL) ; suite helpdesk-core **37/37**. Détails : [replication-sharding.md](docs/database/replication-sharding.md).

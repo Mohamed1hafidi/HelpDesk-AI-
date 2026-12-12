@@ -25,3 +25,6 @@ app:
     base-url: http://localhost:19999
     connect-timeout-ms: 300
     read-timeout-ms: 500
+    confidence-threshold: 0.65
+  internal:
+    service-token: test-internal-service-token

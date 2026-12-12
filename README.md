@@ -58,7 +58,7 @@
 - [x] **Phase 3** — Frontend Next.js & tests unitaires `node:test` (Selenium E2E intégré avec Docker en Phase 4/10)
 - [x] **Phase 4** — Dockerfiles multi-stage non-root (`UID 10001`), `api-gateway`, NGINX & `compose.yaml` par profils (`infra`, `core`)
 - [x] **Phase 5** — RabbitMQ (`helpdesk.events` & DLQ), Transactional Outbox Relay, `notification-service` + Mailpit, `Idempotency-Key`, Resilience4j Circuit Breaker
-- [ ] **Phase 6** — AI Platform (Ollama, LangGraph, Triage/Assignment/Diagnostic, MCP, A2A)
+- [x] **Phase 6** — AI Platform (Ollama, LangGraph, Triage/Assignment/Diagnostic, MCP, A2A)
 - [ ] **Phase 7** — Redis Cache-Aside, Rate Limiting, Indexation `EXPLAIN ANALYZE`, NGINX CDN-like, k6
 - [ ] **Phase 8** — PostgreSQL Primary/Replica, Sharding & Consistent Hashing
 - [ ] **Phase 9** — Observabilité (Prometheus, Grafana, Loki, OpenTelemetry + Tempo)
@@ -67,13 +67,26 @@
 
 ---
 
-## 6. Prérequis & Démarrage (à venir dès Phase 2 / Phase 4)
+## 6. Prérequis & Démarrage
 
 1. Copier `.env.example` vers `.env` et renseigner des valeurs locales uniquement :
    ```powershell
    Copy-Item .env.example .env
    ```
-2. Prérequis logiciels cibles : Git, Docker Desktop (WSL2), Java 21 (ou build via Docker), Node.js 22+, Python 3.12 (ou conteneur Docker), Minikube & `kubectl` (Phase 10), Ollama (Phase 6).
+2. Prérequis logiciels cibles : Git, Docker Desktop (WSL2), Java 21 (ou build via Docker), Node.js 22+, Python 3.12 (ou conteneur Docker), Minikube & `kubectl` (Phase 10), Ollama (intégré à la stack `ai`).
+
+### Profil IA (Phase 6)
+
+```powershell
+# Démarre PostgreSQL, RabbitMQ, helpdesk-core, Ollama et ai-platform
+docker compose --profile ai up --build -d
+
+# Télécharger une seule fois le modèle local (3B, compatible CPU)
+docker compose exec ollama ollama pull qwen2.5:3b
+```
+
+- API IA (santé, agents A2A, outils MCP, exécutions) : `http://localhost:8084` (`/health`, `/a2a/<agent>/.well-known/agent-card.json`, `/api/ai/mcp/tools`, `/api/ai/executions`).
+- Si Ollama est indisponible, la plateforme reste utilisable : les tickets passent en revue humaine (`AI_FAILED`) sans bloquer le HelpDesk.
 
 ---
 

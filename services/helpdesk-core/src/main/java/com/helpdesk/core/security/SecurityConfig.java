@@ -29,15 +29,18 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final InternalServiceAuthFilter internalServiceAuthFilter;
     private final ObjectMapper objectMapper;
     private final List<String> allowedOrigins;
 
     public SecurityConfig(
         JwtAuthenticationFilter jwtAuthenticationFilter,
+        InternalServiceAuthFilter internalServiceAuthFilter,
         ObjectMapper objectMapper,
         @Value("${app.cors.allowed-origins:http://localhost:3000,http://localhost:8080}") List<String> allowedOrigins
     ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.internalServiceAuthFilter = internalServiceAuthFilter;
         this.objectMapper = objectMapper;
         this.allowedOrigins = allowedOrigins;
     }
@@ -65,6 +68,7 @@ public class SecurityConfig {
                 .accessDeniedHandler((req, res, deniedEx) ->
                     writeError(res, HttpStatus.FORBIDDEN, "Access denied", req.getRequestURI()))
             )
+            .addFilterBefore(internalServiceAuthFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
             .build();
     }

@@ -2,7 +2,7 @@
 
 > **Document d'architecture vivant obligatoire.**  
 > Avant de modifier ou créer un composant, inspecter ce fichier puis le mettre à jour à chaque évolution d'architecture.  
-> **Phase actuelle :** Phase 5 terminée (RabbitMQ, Outbox Relay, `notification-service`, `Idempotency-Key`, Resilience4j) — prêt pour Phase 6 (`services/ai-platform`).
+> **Phase actuelle :** Phase 6 terminée (AI Platform FastAPI/LangGraph, agents `triage` / `assignment` / `diagnostic`, protocole A2A, serveur MCP read-only, Ollama) — prêt pour Phase 7 (Redis Cache-Aside, Rate Limiting, Indexation, k6).
 
 ---
 
@@ -19,6 +19,9 @@ helpdesk-ai/
 │   │   └── distributed-systems-matrix.md # Flux RabbitMQ + matrice des 13 concepts (13.1 à 13.13)
 │   ├── ai-agents/
 │   │   └── ai-mcp-a2a-architecture.md    # Workflow LangGraph, Ollama, MCP Server, protocole A2A
+│   ├── kb/
+│   │   ├── database-pool-troubleshooting.md   # Base de connaissances locale (outil MCP search_knowledge_base)
+│   │   └── network-vpn-troubleshooting.md
 │   └── devops/
 │       ├── workshops-mapping.md          # Cartographie des 7 ateliers (Dr. BOUKIL) + stratégie 16 Go RAM
 │       └── docker-guide.md               # Guide opérationnel Docker & Compose (Ateliers 4 & 5)
@@ -34,8 +37,9 @@ helpdesk-ai/
 │   └── nextjs-app/                       # Interface Next.js App Router + TypeScript + Tests node:test
 ├── services/
 │   ├── api-gateway/                      # Spring Cloud Gateway (Java 21, routage /api/** + /api/notifications/**, X-Correlation-ID, Dockerfile)
-│   ├── helpdesk-core/                    # Microservice cœur Java 21 / Spring Boot (JWT, RBAC, Tickets, Outbox Relay, Idempotence, Resilience4j, Flyway)
-│   └── notification-service/             # Microservice Notifications Java 21 / Spring Boot (RabbitMQ DLQ, Mailpit, Idempotence, Flyway)
+│   ├── helpdesk-core/                    # Microservice cœur Java 21 / Spring Boot (JWT, RBAC, Tickets, Outbox Relay, Idempotence, Resilience4j, Flyway, endpoints internes IA)
+│   ├── notification-service/             # Microservice Notifications Java 21 / Spring Boot (RabbitMQ DLQ, Mailpit, Idempotence, Flyway)
+│   └── ai-platform/                      # FastAPI (Python 3.12), LangGraph, agents A2A (triage/assignment/diagnostic), MCP read-only, abstraction Ollama, consumer RabbitMQ
 ├── compose.yaml                          # Orchestration locale par profils (infra, core)
 ├── .dockerignore                         # Exclusions contexte Docker (Atelier 5)
 ├── .env.example                          # Variables d'environnement locales (placeholders uniquement)
@@ -44,12 +48,11 @@ helpdesk-ai/
 └── README.md                             # Documentation principale du projet
 ```
 
-### Composants planifiés (Phases 6 à 10 — non encore créés)
-- `services/ai-platform/` (orchestrator, agents `triage`, `assignment`, `diagnostic`, `mcp-server`, `a2a`) (Phase 6)
+### Composants planifiés (Phases 7 à 10 — non encore créés)
 - `infrastructure/postgres/` (replication & shards) (Phase 8)
 - `infrastructure/monitoring/` (Prometheus, Grafana, Loki, Tempo) (Phase 9)
 - `infrastructure/kubernetes/`, `infrastructure/jenkins/`, `.github/workflows/` (Phase 10)
-- `tests/` (unit, integration, acceptance Cucumber/Selenium, k6 performance, resilience) (Phases 2–11)
+- `tests/` (acceptance Cucumber/Selenium, k6 performance, resilience) (Phases 7–11)
 
 ---
 
@@ -61,7 +64,7 @@ helpdesk-ai/
 | `services/api-gateway` | Java 21, Spring Cloud Gateway | **Implémenté (Phase 4 — socle)** | Routage `/api/**`, `X-Correlation-ID`, health probes ; Rate Limiting Redis en Phase 7 | `helpdesk-core` (Redis en Phase 7) |
 | `services/helpdesk-core` | Java 21, Spring Boot 3.5.16, JPA, Flyway, Resilience4j | **Implémenté (Phases 2 & 5)** | Users, Auth JWT/Refresh, RBAC, Tickets, Machine à états, Outbox Relay, `Idempotency-Key`, CircuitBreaker `aiPlatform`, OpenAPI, JUnit 5 + Testcontainers + Cucumber `@api` | PostgreSQL (`helpdesk_core`), RabbitMQ (`helpdesk.events`) ; Redis en Phase 7 |
 | `services/notification-service` | Java 21, Spring Boot 3.5.16, AMQP, Mail | **Implémenté (Phase 5)** | Consommation idempotente (`processed_events`), notifications in-app, simulation e-mail locale (Mailpit), retries & DLQ (`notification.dlq`) | RabbitMQ, PostgreSQL (`notifications`), Mailpit |
-| `services/ai-platform` | Python 3.12, FastAPI, LangGraph, MCP, A2A | Planifié (Phase 6) | Orchestration asynchrone, Triage/Assignment/Diagnostic Agents (A2A), Serveur MCP read-only, abstraction Ollama (`qwen2.5:3b`) | RabbitMQ, Ollama, PostgreSQL (`ai_platform`), `helpdesk-core` (REST) |
+| `services/ai-platform` | Python 3.12, FastAPI, LangGraph, MCP, A2A | **Implémenté (Phase 6)** | Orchestration asynchrone, Triage/Assignment/Diagnostic Agents (A2A), Serveur MCP read-only, abstraction Ollama (`qwen2.5:3b`), validation déterministe côté cœur via `/internal/ai/**` | RabbitMQ (`ai.triage.queue`, `ai.diagnostic.queue`), Ollama, PostgreSQL (`ai_platform`), `helpdesk-core` (REST interne) |
 
 ---
 
@@ -91,19 +94,20 @@ Voir le diagramme ER complet et la machine à états dans [database-design.md](d
 
 ---
 
-## 5. Événements RabbitMQ (Cible Phase 5+)
+## 5. Événements RabbitMQ (Phase 5+ — implémenté)
 
 - **Exchange principal** : `helpdesk.events` (`topic`, durable)
 - **Dead Letter Exchange** : `helpdesk.dlx` → queues `*.dlq`
-- **Routing keys prévues** :
+- **Queues** : `ai.triage.queue` (bind `ticket.created`), `ai.diagnostic.queue` (bind `ai.diagnostic.requested`), `notification.queue` (bind `ticket.*`), DLQ `ai.triage.dlq` / `notification.dlq`
+- **Routing keys** :
   - `ticket.created` (émis via Transactional Outbox → consommé par `ai-platform`)
   - `ticket.updated`, `ticket.assigned`, `ticket.resolved` (consommés par `notification-service`)
   - `ai.diagnostic.requested` (consommé par `ai-platform`)
-  - `ai.execution.failed`, `notification.requested`
+  - `ai.execution.failed`, `notification.requested` (réservés/cibles)
 
 ---
 
-## 6. Agents IA, MCP et A2A (Cible Phase 6)
+## 6. Agents IA, MCP et A2A (Phase 6 — implémenté)
 
 - **Agents A2A** (chacun avec sa *Agent Card* `/.well-known/agent.json`) : `Triage Agent`, `Assignment Agent`, `Diagnostic Agent`.
 - **Outils MCP (read-only)** : `get_service_health`, `get_kubernetes_pods`, `get_recent_logs`, `search_similar_tickets`, `get_ticket_history`, `search_knowledge_base`.

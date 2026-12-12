@@ -1,5 +1,6 @@
 package com.helpdesk.core.service;
 
+import com.helpdesk.core.config.CacheConfig;
 import com.helpdesk.core.domain.entity.Category;
 import com.helpdesk.core.dto.CategoryDtos.CategoryRequest;
 import com.helpdesk.core.dto.CategoryDtos.CategoryResponse;
@@ -8,6 +9,8 @@ import com.helpdesk.core.exception.ResourceNotFoundException;
 import com.helpdesk.core.repository.CategoryRepository;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +23,7 @@ public class CategoryService {
         this.categoryRepository = categoryRepository;
     }
 
+    @Cacheable(cacheNames = CacheConfig.CATEGORIES_CACHE, key = "#activeOnly")
     @Transactional(readOnly = true)
     public List<CategoryResponse> listCategories(boolean activeOnly) {
         List<Category> categories = activeOnly
@@ -28,6 +32,7 @@ public class CategoryService {
         return categories.stream().map(this::toResponse).toList();
     }
 
+    @CacheEvict(cacheNames = CacheConfig.CATEGORIES_CACHE, allEntries = true)
     @Transactional
     public CategoryResponse createCategory(CategoryRequest request) {
         String code = request.code().trim().toUpperCase();
@@ -41,6 +46,7 @@ public class CategoryService {
         return toResponse(categoryRepository.save(category));
     }
 
+    @CacheEvict(cacheNames = CacheConfig.CATEGORIES_CACHE, allEntries = true)
     @Transactional
     public CategoryResponse updateCategory(UUID id, CategoryRequest request) {
         Category category = categoryRepository.findById(id)

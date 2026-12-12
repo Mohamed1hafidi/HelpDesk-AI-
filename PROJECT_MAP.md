@@ -2,7 +2,7 @@
 
 > **Document d'architecture vivant obligatoire.**  
 > Avant de modifier ou créer un composant, inspecter ce fichier puis le mettre à jour à chaque évolution d'architecture.  
-> **Phase actuelle :** Phase 6 terminée (AI Platform FastAPI/LangGraph, agents `triage` / `assignment` / `diagnostic`, protocole A2A, serveur MCP read-only, Ollama) — prêt pour Phase 7 (Redis Cache-Aside, Rate Limiting, Indexation, k6).
+> **Phase actuelle :** Phase 7 terminée (Redis Cache-Aside, Rate Limiting distribué au Gateway, cache CDN-like NGINX, benchmark `EXPLAIN ANALYZE`, suite k6) — prêt pour Phase 8 (Réplication PostgreSQL, Sharding & Consistent Hashing).
 
 ---
 
@@ -27,20 +27,23 @@ helpdesk-ai/
 │       └── docker-guide.md               # Guide opérationnel Docker & Compose (Ateliers 4 & 5)
 ├── infrastructure/
 │   ├── nginx/
-│   │   └── nginx.conf                    # Reverse proxy :8080 (Next.js + API Gateway)
+│   │   └── nginx.conf                    # Reverse proxy :8080 + cache CDN-like (X-Cache-Status, no-store sur /api)
 │   └── postgres/
 │       └── init-schemas.sh               # Initialisation schémas isolés & rôles least-privilege
 ├── .github/
 │   └── workflows/
-│       └── frontend-ci.yml               # Pipeline CI Next.js (Atelier 3)
+│       ├── frontend-ci.yml               # Pipeline CI Next.js (Atelier 3)
+│       └── ai-platform-ci.yml            # Pipeline CI pytest ai-platform (Phase 6)
 ├── frontend/
 │   └── nextjs-app/                       # Interface Next.js App Router + TypeScript + Tests node:test
 ├── services/
-│   ├── api-gateway/                      # Spring Cloud Gateway (Java 21, routage /api/** + /api/notifications/**, X-Correlation-ID, Dockerfile)
-│   ├── helpdesk-core/                    # Microservice cœur Java 21 / Spring Boot (JWT, RBAC, Tickets, Outbox Relay, Idempotence, Resilience4j, Flyway, endpoints internes IA)
-│   ├── notification-service/             # Microservice Notifications Java 21 / Spring Boot (RabbitMQ DLQ, Mailpit, Idempotence, Flyway)
-│   └── ai-platform/                      # FastAPI (Python 3.12), LangGraph, agents A2A (triage/assignment/diagnostic), MCP read-only, abstraction Ollama, consumer RabbitMQ
-├── compose.yaml                          # Orchestration locale par profils (infra, core)
+│   ├── api-gateway/                      # Spring Cloud Gateway (routage /api/**, X-Correlation-ID, Rate Limiting Redis, metrics Prometheus, Dockerfile)
+│   ├── helpdesk-core/                    # Spring Boot (JWT, RBAC, Tickets, Outbox, Idempotence, Resilience4j, Cache-Aside Redis, endpoints internes IA)
+│   ├── notification-service/             # Spring Boot (RabbitMQ DLQ, Mailpit, Idempotence, Flyway)
+│   └── ai-platform/                      # FastAPI (Python 3.12), LangGraph, agents A2A, MCP read-only, Ollama, consumer RabbitMQ
+├── tests/
+│   └── performance/                      # k6 (smoke, load, cache, rate-limit) + benchmark PostgreSQL EXPLAIN ANALYZE
+├── compose.yaml                          # Orchestration locale par profils (infra, core, ai)
 ├── .dockerignore                         # Exclusions contexte Docker (Atelier 5)
 ├── .env.example                          # Variables d'environnement locales (placeholders uniquement)
 ├── .gitignore                            # Exclusions Git multi-stack + secrets (Atelier 1 & 5)
@@ -48,11 +51,11 @@ helpdesk-ai/
 └── README.md                             # Documentation principale du projet
 ```
 
-### Composants planifiés (Phases 7 à 10 — non encore créés)
+### Composants planifiés (Phases 8 à 10 — non encore créés)
 - `infrastructure/postgres/` (replication & shards) (Phase 8)
 - `infrastructure/monitoring/` (Prometheus, Grafana, Loki, Tempo) (Phase 9)
 - `infrastructure/kubernetes/`, `infrastructure/jenkins/`, `.github/workflows/` (Phase 10)
-- `tests/` (acceptance Cucumber/Selenium, k6 performance, resilience) (Phases 7–11)
+- `tests/` (acceptance Cucumber/Selenium, resilience) (Phases 8–11) ; suite k6 déjà créée en Phase 7.
 
 ---
 
@@ -61,8 +64,8 @@ helpdesk-ai/
 | Service | Technologie cible | Statut | Responsabilités | Dépendances |
 |---|---|---|---|---|
 | `frontend/nextjs-app` | Next.js 15 (App Router, TS, Tailwind) | **Implémenté (Phase 3)** | Login/Register, dashboards par rôle (`EMPLOYEE`, `TECHNICIAN`, `ADMIN`), création/suivi/réouverture tickets, tests `node --test` | `helpdesk-core` (puis `api-gateway` via NGINX) |
-| `services/api-gateway` | Java 21, Spring Cloud Gateway | **Implémenté (Phase 4 — socle)** | Routage `/api/**`, `X-Correlation-ID`, health probes ; Rate Limiting Redis en Phase 7 | `helpdesk-core` (Redis en Phase 7) |
-| `services/helpdesk-core` | Java 21, Spring Boot 3.5.16, JPA, Flyway, Resilience4j | **Implémenté (Phases 2 & 5)** | Users, Auth JWT/Refresh, RBAC, Tickets, Machine à états, Outbox Relay, `Idempotency-Key`, CircuitBreaker `aiPlatform`, OpenAPI, JUnit 5 + Testcontainers + Cucumber `@api` | PostgreSQL (`helpdesk_core`), RabbitMQ (`helpdesk.events`) ; Redis en Phase 7 |
+| `services/api-gateway` | Java 21, Spring Cloud Gateway, Redis | **Implémenté (Phases 4 & 7)** | Routage `/api/**`, `X-Correlation-ID`, Rate Limiting Redis par route (`429` + `Retry-After`), métrique Prometheus, health probes | `helpdesk-core`, Redis |
+| `services/helpdesk-core` | Java 21, Spring Boot 3.5.16, JPA, Flyway, Resilience4j, Redis Cache | **Implémenté (Phases 2, 5 & 7)** | Users, Auth JWT/Refresh, RBAC, Tickets, Machine à états, Outbox Relay, `Idempotency-Key`, CircuitBreaker `aiPlatform`, Cache-Aside catégories (TTL 10 min + invalidation), OpenAPI, JUnit 5 + Testcontainers (Postgres & Redis) + Cucumber `@api` | PostgreSQL (`helpdesk_core`), RabbitMQ (`helpdesk.events`), Redis |
 | `services/notification-service` | Java 21, Spring Boot 3.5.16, AMQP, Mail | **Implémenté (Phase 5)** | Consommation idempotente (`processed_events`), notifications in-app, simulation e-mail locale (Mailpit), retries & DLQ (`notification.dlq`) | RabbitMQ, PostgreSQL (`notifications`), Mailpit |
 | `services/ai-platform` | Python 3.12, FastAPI, LangGraph, MCP, A2A | **Implémenté (Phase 6)** | Orchestration asynchrone, Triage/Assignment/Diagnostic Agents (A2A), Serveur MCP read-only, abstraction Ollama (`qwen2.5:3b`), validation déterministe côté cœur via `/internal/ai/**` | RabbitMQ (`ai.triage.queue`, `ai.diagnostic.queue`), Ollama, PostgreSQL (`ai_platform`), `helpdesk-core` (REST interne) |
 
@@ -121,3 +124,13 @@ Voir le diagramme ER complet et la machine à états dans [database-design.md](d
 - **Kubernetes** : Minikube local (`Namespace`, `StatefulSet` PostgreSQL + PVC, `Deployment` + `initContainer` + probes + `RollingUpdate` + `securityContext`, Ingress NGINX, HPA).
 - **CI/CD** : Jenkins local + GitHub Actions (`.github/workflows/ci.yml` aligné Ateliers 3, 6 et 7).
 - **Observabilité** : Prometheus, Grafana, Loki, OpenTelemetry + Tempo/Jaeger.
+
+---
+
+## 8. Cache, Rate Limiting, CDN et Indexation (Phase 7 — implémenté)
+
+- **13.3 Cache-Aside (Redis)** : `CategoryService.listCategories` est `@Cacheable("categories")` (TTL 10 min, clé `helpdesk:cache:categories::<activeOnly>`) ; toute création/mise à jour déclenche `@CacheEvict(allEntries = true)`. Un `CacheErrorHandler` dégrade vers PostgreSQL si Redis est indisponible. Test Testcontainers : MISS → HIT → invalidation.
+- **13.4 Rate Limiting distribué** : Spring Cloud Gateway + `RedisRateLimiter` (token bucket partagé entre instances). Limites par route : `auth` 5 req/s (burst 10), `POST /api/tickets` 2 (burst 5), `POST /api/tickets/{id}/diagnostic` 1 (burst 2), reste de `/api/**` 20 (burst 40). Réponse `429` + `Retry-After: 1` + métrique `gateway_requests_rate_limited{route=...}` sur `/actuator/prometheus`. Clé = IP (`X-Forwarded-For` sinon remote), surchargeable par `RATE_LIMIT_*`.
+- **13.2 CDN-like (NGINX)** : `proxy_cache` sur `/_next/static/` (30 min) et assets statiques (10 min) avec `X-Cache-Status: MISS/HIT`, stale-while-revalidate et cache lock ; `/api/**` reste `Cache-Control: no-store`.
+- **13.6 Indexation** : benchmark 50 000 tickets via `EXPLAIN ANALYZE` ; `(status, created_at DESC)` fait passer la requête de **5,581 ms** à **0,056 ms** (~100×), index partiel Outbox **4,216 ms → 0,047 ms**. Script `tests/performance/sql/index-benchmark.sql`, résultats `docs/database/index-benchmark.md`.
+- **k6** : `tests/performance/k6/` (`smoke`, `load-tickets`, `cache-hit`, `rate-limit`) ; instructions dans `tests/performance/README.md`.

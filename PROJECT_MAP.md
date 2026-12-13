@@ -2,7 +2,7 @@
 
 > **Document d'architecture vivant obligatoire.**  
 > Avant de modifier ou créer un composant, inspecter ce fichier puis le mettre à jour à chaque évolution d'architecture.  
-> **Phase actuelle :** Phase 10 terminée (Minikube Kubernetes, Ingress NGINX, HPA, Jenkins local et GitHub Actions GHCR + smoke tests) — prêt pour Phase 11 (validation finale).
+> **Phase actuelle :** Phase 11 terminée (validation finale automatisée, preuves backend/frontend/IA/Kubernetes et runbook de démonstration).
 
 ---
 
@@ -28,7 +28,8 @@ helpdesk-ai/
 │   └── devops/
 │       ├── workshops-mapping.md          # Cartographie des 7 ateliers (Dr. BOUKIL) + stratégie 16 Go RAM
 │       ├── docker-guide.md               # Guide opérationnel Docker & Compose (Ateliers 4 & 5)
-│       └── phase10-kubernetes.md         # Phase 10 : Kubernetes Minikube, CI/CD, smoke tests et incidents corrigés
+│       ├── phase10-kubernetes.md         # Phase 10 : Kubernetes Minikube, CI/CD, smoke tests et incidents corrigés
+│       └── phase11-final-validation.md   # Phase 11 : matrice de validation, script final et runbook de démonstration
 ├── infrastructure/
 │   ├── kubernetes/                       # Phase 10 : namespace, config, PostgreSQL, services, Ingress, HPA, kustomization
 │   ├── jenkins/                          # Phase 10 : image Jenkins locale (Maven, Node, Python, kubectl, Docker CLI)
@@ -62,7 +63,8 @@ helpdesk-ai/
 │   ├── distributed/                      # Phase 8 : démo réplication PowerShell + script consistent hashing
 │   ├── observability/                    # Phase 9 : démo métriques/logs/traces + datasources Grafana
 │   ├── kubernetes/                       # Phase 10 : deploy.ps1, smoke.ps1, teardown.ps1
-│   └── acceptance/                       # Phase 10 : module Cucumber autonome (smoke.feature, SmokeSteps)
+│   ├── acceptance/                       # Phase 10 : module Cucumber autonome (smoke.feature, SmokeSteps)
+│   └── validation/                       # Phase 11 : final-validation.ps1 (tests, config, K8s, smoke)
 ├── Jenkinsfile                           # Phase 10 : pipeline Jenkins local (tests, builds, smoke conditionnel)
 ├── compose.yaml                          # Orchestration locale par profils (infra, core, ai, db-dist, observability, ci)
 ├── .dockerignore                         # Exclusions contexte Docker (Atelier 5)
@@ -72,9 +74,10 @@ helpdesk-ai/
 └── README.md                             # Documentation principale du projet
 ```
 
-### Composants planifiés (Phase 11)
-- `tests/` : scénarios de résilience complémentaires et validation finale de démonstration.
-- Les composants Phase 10 (`infrastructure/kubernetes/`, `infrastructure/jenkins/`, `.github/workflows/ci.yml`, `tests/kubernetes/`, `tests/acceptance/`) sont créés et validés localement.
+### Composants de validation (Phase 11)
+- `tests/validation/final-validation.ps1` : contrôle unique backend, frontend, IA, configuration, Kubernetes et smoke.
+- `docs/devops/phase11-final-validation.md` : matrice de preuves, limites et runbook de démonstration.
+- Les composants Phase 10 (`infrastructure/kubernetes/`, `infrastructure/jenkins/`, `.github/workflows/ci.yml`, `tests/kubernetes/`, `tests/acceptance/`) restent validés localement.
 
 ---
 
@@ -185,3 +188,13 @@ Voir le diagramme ER complet et la machine à états dans [database-design.md](d
 - **Jenkins local** : `Jenkinsfile` + image `infrastructure/jenkins/` (profil Compose `ci`) exécutant tests backend/frontend/IA, builds et smoke conditionnel (`SMOKE_BASE_URL`).
 - **GitHub Actions** : `.github/workflows/ci.yml` — matrice backend, frontend, ai-platform, publication GHCR (`sha-<commit>`, semver, `latest`), déploiement Minikube éphémère sur `main`/tags, `@smoke` et diagnostic automatique.
 - **Preuves** : tous les rollouts terminés, pods applicatifs prêts, HPA alimenté par Metrics Server, scénario `@smoke` réussi (1/1), `docker compose --profile ci config --quiet` valide. Détails et incidents corrigés (CRLF, ports Spring, HTTP/2) : [phase10-kubernetes.md](docs/devops/phase10-kubernetes.md).
+
+---
+
+## 12. Validation finale & démonstration (Phase 11 — implémenté)
+
+- **Script unique** : `tests/validation/final-validation.ps1` exécute les tests Maven (`helpdesk-core`, `api-gateway`, `notification-service`), les contrôles Next.js (`ci`, `check`, `typecheck`, `test`, `build`), `pytest`, la validation Kustomize/Compose, les pods/rollouts/HPA et le smoke Kubernetes. Options `-SkipBackend`, `-SkipFrontend`, `-SkipAi`, `-SkipConfig`, `-SkipKubernetes`, `-SkipSmoke`.
+- **Preuves** : core **37/37**, gateway **7/7**, notification **3/3**, frontend **4/4**, ai-platform **8/8**, build Next.js réussi, **25 objets** Kustomize, Compose valide, tous les pods prêts, HPA `helpdesk-core`/`api-gateway` alimentés et `@smoke` **1/1**.
+- **Démonstration** : runbook Compose (`core` + `observability`) et Minikube, parcours RBAC/tickets/IA/notifications/observabilité, checklist de soutenance et limites connues.
+- **Limites** : Jenkins/GitHub Actions non rejoués par le script local, cluster Minikube mono-nœud, IA `mock` dans Kubernetes, audit npm avec 2 vulnérabilités transitives.
+- Détails : [phase11-final-validation.md](docs/devops/phase11-final-validation.md).

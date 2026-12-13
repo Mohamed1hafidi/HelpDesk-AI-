@@ -1,0 +1,106 @@
+spring:
+  application:
+    name: helpdesk-core
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/helpdesk_ai?currentSchema=helpdesk_core}
+    username: ${DB_USERNAME:helpdesk_core_user}
+    password: ${DB_PASSWORD:local_dev_only_password}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    show-sql: false
+    properties:
+      hibernate:
+        default_schema: ${DB_SCHEMA:helpdesk_core}
+  flyway:
+    enabled: true
+    schemas: helpdesk_core
+    default-schema: helpdesk_core
+    create-schemas: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      connect-timeout: 500ms
+      timeout: 500ms
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:helpdesk_mq}
+    password: ${RABBITMQ_PASSWORD:local_dev_only_password}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+
+server:
+  port: ${HELPDESK_CORE_PORT:8082}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,circuitbreakers,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  tracing:
+    sampling:
+      probability: ${OTEL_TRACING_SAMPLING_PROBABILITY:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      aiPlatform:
+        registerHealthIndicator: true
+        slidingWindowSize: 6
+        minimumNumberOfCalls: 3
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 2
+  bulkhead:
+    instances:
+      aiPlatform:
+        maxConcurrentCalls: 4
+        maxWaitDuration: 100ms
+
+app:
+  jwt:
+    # Local development placeholder only; override via JWT_SECRET env var in all shared/deployed environments
+    secret: ${JWT_SECRET:local-dev-only-jwt-secret-do-not-use-in-prod-0123456789}
+    access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
+    refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:8080}
+  cache:
+    enabled: ${CACHE_ENABLED:true}
+    categories-ttl: ${CACHE_CATEGORIES_TTL:10m}
+  datasource:
+    replica-url: ${DB_REPLICA_URL:}
+    replication:
+      enabled: ${DB_REPLICATION_ENABLED:false}
+  sharding:
+    enabled: ${SHARDING_ENABLED:false}
+    shards: ${SHARD_NAMES:shard-0,shard-1}
+    virtual-nodes: ${SHARD_VIRTUAL_NODES:100}
+    shard-0-url: ${SHARD_0_URL:jdbc:postgresql://localhost:5434/helpdesk_ai}
+    shard-1-url: ${SHARD_1_URL:jdbc:postgresql://localhost:5435/helpdesk_ai}
+    username: ${SHARD_DB_USER:helpdesk_admin}
+    password: ${SHARD_DB_PASSWORD:local_dev_only_password}
+  outbox:
+    relay-enabled: ${OUTBOX_RELAY_ENABLED:true}
+    poll-interval-ms: 2000
+  ai:
+    base-url: ${AI_PLATFORM_URL:http://localhost:8084}
+    connect-timeout-ms: 2000
+    read-timeout-ms: 5000
+    confidence-threshold: ${AI_CONFIDENCE_THRESHOLD:0.65}
+  internal:
+    service-token: ${INTERNAL_SERVICE_TOKEN:local-dev-only-internal-service-token}

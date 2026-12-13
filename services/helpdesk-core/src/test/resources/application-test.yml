@@ -1,0 +1,41 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:helpdesk_test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+    properties:
+      hibernate:
+        default_schema:
+  flyway:
+    enabled: false
+
+app:
+  jwt:
+    secret: test-only-jwt-signing-secret-for-automated-tests-0123456789
+    access-expiration-ms: 900000
+    refresh-expiration-ms: 604800000
+  cache:
+    enabled: false
+  datasource:
+    replication:
+      enabled: false
+  sharding:
+    enabled: false
+  outbox:
+    relay-enabled: false
+  ai:
+    base-url: http://localhost:19999
+    connect-timeout-ms: 300
+    read-timeout-ms: 500
+    confidence-threshold: 0.65
+  internal:
+    service-token: test-internal-service-token
+
+management:
+  tracing:
+    enabled: false

@@ -1,0 +1,233 @@
+name: CI - Build, Test and Kubernetes Smoke
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  JAVA_VERSION: "21"
+  NODE_VERSION: "22"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  backend:
+    name: Backend tests (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [helpdesk-core, api-gateway, notification-service]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+      - name: Run Maven tests
+        working-directory: services/${{ matrix.service }}
+        run: mvn -B test
+      - name: Upload Cucumber report
+        if: always() && matrix.service == 'helpdesk-core'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cucumber-report
+          path: services/helpdesk-core/target/cucumber-report
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend checks and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/nextjs-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/nextjs-app/package-lock.json
+      - run: npm ci
+      - run: npm run check && npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  ai-platform:
+    name: AI platform tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/ai-platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: services/ai-platform/requirements.txt
+      - run: pip install --no-cache-dir -r requirements.txt
+      - run: python -m pytest -q
+
+  build-images:
+    name: Build and publish ${{ matrix.image }}
+    needs: [backend, frontend, ai-platform]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: helpdesk-core
+            context: services/helpdesk-core
+            build_args: ""
+          - image: api-gateway
+            context: services/api-gateway
+            build_args: ""
+          - image: notification-service
+            context: services/notification-service
+            build_args: ""
+          - image: ai-platform
+            context: services/ai-platform
+            build_args: ""
+          - image: frontend
+            context: frontend/nextjs-app
+            build_args: NEXT_PUBLIC_API_URL=http://helpdesk.local
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lowercase GHCR image prefix
+        run: echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_PREFIX }}/${{ matrix.image }}
+          tags: |
+            type=sha,format=long,prefix=sha-
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+      - name: Build and optionally push image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          build-args: ${{ matrix.build_args }}
+          push: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          platforms: linux/amd64
+
+  deploy-k8s:
+    name: Minikube deploy and @smoke
+    needs: build-images
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+      - name: Install and start Minikube
+        run: |
+          curl -fsSLo minikube https://storage.googleapis.com/minikube/releases/latest/minikube-linux-amd64
+          chmod +x minikube
+          sudo mv minikube /usr/local/bin/minikube
+          minikube start --driver=docker --memory=5120 --cpus=2 --wait=all
+          minikube addons enable ingress
+          minikube addons enable metrics-server
+      - name: Build local images
+        run: |
+          docker build -t helpdesk/helpdesk-core:phase10 services/helpdesk-core
+          docker build -t helpdesk/api-gateway:phase10 services/api-gateway
+          docker build -t helpdesk/notification-service:phase10 services/notification-service
+          docker build -t helpdesk/ai-platform:phase10 services/ai-platform
+          docker build --build-arg NEXT_PUBLIC_API_URL=http://helpdesk.local -t helpdesk/frontend:phase10 frontend/nextjs-app
+          for image in helpdesk/helpdesk-core:phase10 helpdesk/api-gateway:phase10 helpdesk/notification-service:phase10 helpdesk/ai-platform:phase10 helpdesk/frontend:phase10; do
+            minikube image load "$image"
+          done
+      - name: Create runtime secrets and init ConfigMap
+        run: |
+          kubectl apply -f infrastructure/kubernetes/namespace.yaml
+          kubectl create secret generic helpdesk-secrets -n helpdesk-ai \
+            --from-literal=POSTGRES_PASSWORD=local_dev_postgres_password \
+            --from-literal=HELPDESK_CORE_DB_PASSWORD=local_dev_core_password \
+            --from-literal=NOTIFICATION_DB_PASSWORD=local_dev_notification_password \
+            --from-literal=AI_PLATFORM_DB_PASSWORD=local_dev_ai_password \
+            --from-literal=REDIS_PASSWORD=local_dev_redis_password \
+            --from-literal=RABBITMQ_PASSWORD=local_dev_rabbitmq_password \
+            --from-literal=JWT_SECRET=local-dev-only-jwt-secret-change-me-32chars \
+            --from-literal=INTERNAL_SERVICE_TOKEN=local-dev-only-internal-service-token \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create configmap postgres-init -n helpdesk-ai \
+            --from-file=01-init-schemas.sh=infrastructure/postgres/init-schemas.sh \
+            --dry-run=client -o yaml | kubectl apply -f -
+      - name: Deploy manifests
+        run: |
+          kubectl apply -k infrastructure/kubernetes
+          kubectl rollout status statefulset/postgres -n helpdesk-ai --timeout=300s
+          kubectl rollout status deployment/redis -n helpdesk-ai --timeout=180s
+          kubectl rollout status deployment/rabbitmq -n helpdesk-ai --timeout=240s
+          kubectl rollout status deployment/mailpit -n helpdesk-ai --timeout=180s
+          kubectl rollout status deployment/helpdesk-core -n helpdesk-ai --timeout=300s
+          kubectl rollout status deployment/notification-service -n helpdesk-ai --timeout=240s
+          kubectl rollout status deployment/api-gateway -n helpdesk-ai --timeout=240s
+          kubectl rollout status deployment/ai-platform -n helpdesk-ai --timeout=240s
+          kubectl rollout status deployment/frontend -n helpdesk-ai --timeout=240s
+          kubectl rollout status deployment/ingress-nginx-controller -n ingress-nginx --timeout=240s
+      - name: Run @smoke Cucumber tests through Ingress
+        run: |
+          kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8080:80 > /tmp/ingress-port-forward.log 2>&1 &
+          echo $! > /tmp/ingress-port-forward.pid
+          for attempt in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: helpdesk.local' http://127.0.0.1:8080/ || true)
+            if [ "$code" = "200" ]; then break; fi
+            sleep 2
+          done
+          mvn -B -f tests/acceptance/pom.xml test -Dapp.baseUrl=http://127.0.0.1:8080 -Dapp.hostHeader=helpdesk.local
+      - name: Collect diagnostics
+        if: failure()
+        run: |
+          mkdir -p diagnostics
+          kubectl get all -n helpdesk-ai -o wide > diagnostics/get-all.txt 2>&1 || true
+          kubectl get events -n helpdesk-ai --sort-by=.lastTimestamp > diagnostics/events.txt 2>&1 || true
+          kubectl describe pods -n helpdesk-ai > diagnostics/describe-pods.txt 2>&1 || true
+          kubectl logs -n helpdesk-ai --all-containers=true --tail=300 -l app=helpdesk-core > diagnostics/core.log 2>&1 || true
+          kubectl logs -n helpdesk-ai --all-containers=true --tail=300 -l app=api-gateway > diagnostics/gateway.log 2>&1 || true
+          kubectl logs -n ingress-nginx --all-containers=true --tail=300 -l app.kubernetes.io/component=controller > diagnostics/ingress.log 2>&1 || true
+          cat /tmp/ingress-port-forward.log > diagnostics/port-forward.log 2>&1 || true
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kubernetes-diagnostics
+          path: diagnostics
+          if-no-files-found: ignore
+      - name: Stop port-forward
+        if: always()
+        run: |
+          if [ -f /tmp/ingress-port-forward.pid ]; then
+            kill "$(cat /tmp/ingress-port-forward.pid)" || true
+          fi

@@ -34,6 +34,7 @@
 - **Systèmes distribués (13 concepts)** : [docs/distributed-systems/distributed-systems-matrix.md](docs/distributed-systems/distributed-systems-matrix.md)
 - **Mapping des 7 ateliers DevOps & budget RAM** : [docs/devops/workshops-mapping.md](docs/devops/workshops-mapping.md)
 - **Kubernetes Minikube & CI/CD (Phase 10)** : [docs/devops/phase10-kubernetes.md](docs/devops/phase10-kubernetes.md)
+- **Validation finale & démonstration (Phase 11)** : [docs/devops/phase11-final-validation.md](docs/devops/phase11-final-validation.md)
 
 ---
 
@@ -64,7 +65,7 @@
 - [x] **Phase 8** — PostgreSQL Primary/Replica, Sharding & Consistent Hashing
 - [x] **Phase 9** — Observabilité (Prometheus, Grafana, Loki, OpenTelemetry + Tempo)
 - [x] **Phase 10** — Minikube Kubernetes + CI/CD (Jenkins local & GitHub Actions GHCR/Smoke)
-- [ ] **Phase 11** — Validation finale complète & support de démonstration
+- [x] **Phase 11** — Validation finale complète & support de démonstration
 
 ---
 
@@ -156,6 +157,21 @@ docker compose --profile ci up --build -d
 - **CI/CD** : `Jenkinsfile` local (tests, builds, smoke conditionnel) et `.github/workflows/ci.yml` (tests, GHCR, Minikube éphémère, `@smoke`, diagnostics).
 - **Validation** : 25 objets rendus par Kustomize, tous les rollouts terminés, scénario `@smoke` réussi (frontend 200, core `UP`, login invalide 400/401).
 - Détails, incidents corrigés et limites : [docs/devops/phase10-kubernetes.md](docs/devops/phase10-kubernetes.md).
+
+### Phase 11 — Validation finale & support de démonstration
+
+```powershell
+# Validation complète : backend, frontend, IA, configuration et Kubernetes
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\validation\final-validation.ps1
+
+# Validation rapide sans cluster
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\validation\final-validation.ps1 -SkipKubernetes
+```
+
+- **Preuves** : core 37/37, gateway 7/7, notification 3/3, frontend 4/4, ai-platform 8/8, build Next.js réussi, Kustomize 25 objets, Compose valide, pods prêts, HPA alimenté et scénario `@smoke` 1/1.
+- **Démonstration** : runbook Compose et Minikube, parcours RBAC/tickets/IA/notifications/observabilité et checklist de soutenance.
+- **Limites** : CI Jenkins/GitHub non rejouée localement, Minikube mono-nœud, IA `mock` dans le cluster.
+- Détails : [docs/devops/phase11-final-validation.md](docs/devops/phase11-final-validation.md).
 
 ---
 

@@ -2,7 +2,7 @@
 
 > **Document d'architecture vivant obligatoire.**  
 > Avant de modifier ou créer un composant, inspecter ce fichier puis le mettre à jour à chaque évolution d'architecture.  
-> **Phase actuelle :** Phase 8 terminée (réplication PostgreSQL Primary/Replica, routage read-only Spring, sharding `ticket_history`/`ai_agent_executions`, consistent hashing SHA-256 + 100 vnodes) — prêt pour Phase 9 (Observabilité Prometheus, Grafana, Loki, OpenTelemetry + Tempo).
+> **Phase actuelle :** Phase 9 terminée (Prometheus, Grafana, Loki, Alloy, OpenTelemetry Collector + Tempo ; métriques Java/Python, logs Docker et traces distribuées) — prêt pour Phase 10 (Minikube Kubernetes + CI/CD).
 
 ---
 
@@ -18,6 +18,8 @@ helpdesk-ai/
 │   │   └── replication-sharding.md       # Phase 8 : streaming replication, routage read-only, sharding & consistent hashing
 │   ├── distributed-systems/
 │   │   └── distributed-systems-matrix.md # Flux RabbitMQ + matrice des 13 concepts (13.1 à 13.13)
+│   ├── monitoring/
+│   │   └── observability.md              # Phase 9 : métriques, logs, traces, dashboards et procédure de vérification
 │   ├── ai-agents/
 │   │   └── ai-mcp-a2a-architecture.md    # Workflow LangGraph, Ollama, MCP Server, protocole A2A
 │   ├── kb/
@@ -29,6 +31,13 @@ helpdesk-ai/
 ├── infrastructure/
 │   ├── nginx/
 │   │   └── nginx.conf                    # Reverse proxy :8080 + cache CDN-like (X-Cache-Status, no-store sur /api)
+│   ├── monitoring/
+│   │   ├── prometheus/prometheus.yml      # Scrapes actuator Prometheus + /metrics Python
+│   │   ├── loki/loki-config.yml           # Loki single-binary, stockage TSDB local
+│   │   ├── tempo/tempo.yml                # Tempo single-binary, stockage local + récepteurs OTLP
+│   │   ├── otel-collector/config.yml      # OTLP receiver -> batch -> Tempo
+│   │   ├── alloy/config.alloy             # Logs Docker -> Loki
+│   │   └── grafana/                       # Datasources, provider et dashboard provisionnés
 │   └── postgres/
 │       ├── init-schemas.sh               # Schémas isolés, rôles least-privilege + rôle réplication WAL
 │       ├── replica-entrypoint.sh         # pg_basebackup + standby.signal/.pgpass (Phase 8)
@@ -46,8 +55,9 @@ helpdesk-ai/
 │   └── ai-platform/                      # FastAPI (Python 3.12), LangGraph, agents A2A, MCP read-only, Ollama, consumer RabbitMQ
 ├── tests/
 │   ├── performance/                      # k6 (smoke, load, cache, rate-limit) + benchmark PostgreSQL EXPLAIN ANALYZE
-│   └── distributed/                      # Phase 8 : démo réplication PowerShell + script consistent hashing
-├── compose.yaml                          # Orchestration locale par profils (infra, core, ai, db-dist)
+│   ├── distributed/                      # Phase 8 : démo réplication PowerShell + script consistent hashing
+│   └── observability/                    # Phase 9 : démo métriques/logs/traces + datasources Grafana
+├── compose.yaml                          # Orchestration locale par profils (infra, core, ai, db-dist, observability, ci)
 ├── .dockerignore                         # Exclusions contexte Docker (Atelier 5)
 ├── .env.example                          # Variables d'environnement locales (placeholders uniquement)
 ├── .gitignore                            # Exclusions Git multi-stack + secrets (Atelier 1 & 5)
@@ -55,10 +65,9 @@ helpdesk-ai/
 └── README.md                             # Documentation principale du projet
 ```
 
-### Composants planifiés (Phases 9 à 10 — non encore créés)
-- `infrastructure/monitoring/` (Prometheus, Grafana, Loki, Tempo) (Phase 9)
+### Composants planifiés (Phase 10 — non encore créés)
 - `infrastructure/kubernetes/`, `infrastructure/jenkins/`, `.github/workflows/` (Phase 10)
-- `tests/` (acceptance Cucumber/Selenium, resilience) (Phases 9–11) ; k6 (Phase 7) et scripts distribués (Phase 8) déjà créés.
+- `tests/` (acceptance Cucumber/Selenium, resilience) (Phases 10–11) ; k6 (Phase 7), scripts distribués (Phase 8) et démo observabilité (Phase 9) déjà créés.
 
 ---
 
@@ -121,12 +130,12 @@ Voir le diagramme ER complet et la machine à états dans [database-design.md](d
 
 ---
 
-## 7. Infrastructure, CI/CD et Observabilité (Cible Phases 4, 9, 10)
+## 7. Infrastructure, CI/CD et Observabilité (Phases 4, 9, 10)
 
 - **Docker** : images multi-stage non-root (`UID 10001`), `compose.yaml` piloté par profils (`infra`, `core`, `ai`, `db-dist`, `observability`, `ci`).
 - **Kubernetes** : Minikube local (`Namespace`, `StatefulSet` PostgreSQL + PVC, `Deployment` + `initContainer` + probes + `RollingUpdate` + `securityContext`, Ingress NGINX, HPA).
 - **CI/CD** : Jenkins local + GitHub Actions (`.github/workflows/ci.yml` aligné Ateliers 3, 6 et 7).
-- **Observabilité** : Prometheus, Grafana, Loki, OpenTelemetry + Tempo/Jaeger.
+- **Observabilité (Phase 9)** : Prometheus (:9090) scrape actuator/`/metrics` ; OTel Collector (:4317/:4318) → Tempo (:3200) pour les traces ; Alloy (socket Docker) → Loki (:3100) pour les logs ; Grafana (:3001) provisionne les datasources, le dashboard et l'alerting reste hors périmètre.
 
 ---
 
@@ -146,3 +155,13 @@ Voir le diagramme ER complet et la machine à états dans [database-design.md](d
 - **13.8 Sharding** : `ShardRouter` + `ShardedStore` répartissent `helpdesk_shard.ticket_history` et `ai_agent_executions` sur `shard-0`/`shard-1` selon `ticket_id`. Endpoints `/internal/shards/*` ; `stats()` expose les comptes par shard. Activation `SHARDING_ENABLED=true`.
 - **13.9 Consistent Hashing** : anneau SHA-256 + 100 virtual nodes (`ConsistentHashRing`). Sur 10 000 clés, ajout d'un 3e shard déplace **35,11 %** des clés contre **65,94 %** en `hash % N` (1,88× moins). Script `tests/distributed/consistent-hashing-rebalance.py`.
 - **Tests** : `ConsistentHashRingTest`, `ReplicationRoutingDataSourceTest`, `ShardRouterIntegrationTest` (2 conteneurs PostgreSQL) ; suite helpdesk-core **37/37**. Détails : [replication-sharding.md](docs/database/replication-sharding.md).
+
+---
+
+## 10. Observabilité (Phase 9 — implémenté)
+
+- **Métriques** : `micrometer-registry-prometheus` pour core/gateway/notification (tag `application`), `prometheus-client` + `prometheus-fastapi-instrumentator` pour ai-platform. Prometheus scrape toutes les 15 s ; dashboard `HelpDesk AI - Observability Overview` (RPS, 5xx, p95, 429, heap JVM, IA, logs, traces).
+- **Traces** : `micrometer-tracing-bridge-otel` + `opentelemetry-exporter-otlp` (Java) et OpenTelemetry SDK FastAPI/HTTPX (Python) envoient en OTLP HTTP au collector, qui exporte vers Tempo. Propagation W3C validée gateway → core ; service Python `ai-platform` visible dans Tempo.
+- **Logs** : Alloy lit `/var/lib/docker.sock` (profil observability) et pousse les logs de tous les conteneurs vers Loki (`job="docker"`).
+- **Vérification** : `tests/observability/observability-demo.ps1` démarre backend + stack, génère du trafic, puis vérifie cibles Prometheus, propagation Tempo, logs Loki, datasources et dashboard Grafana.
+- **Preuves** : 3/3 cibles backend `up` + `ai-platform` `up` ; 200 traces Tempo, trace propagée `api-gateway`/`helpdesk-core`, trace IA `GET /api/ai/mcp/tools` ; datasources Prometheus/Loki `OK`, Tempo configuré ; tests core 37/37, gateway 7/7, notification 3/3, ai-platform 8/8. Détails : [observability.md](docs/monitoring/observability.md).

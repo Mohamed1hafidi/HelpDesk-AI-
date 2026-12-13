@@ -35,3 +35,7 @@ app:
     confidence-threshold: 0.65
   internal:
     service-token: test-internal-service-token
+
+management:
+  tracing:
+    enabled: false

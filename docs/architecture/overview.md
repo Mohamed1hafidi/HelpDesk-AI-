@@ -34,7 +34,13 @@ flowchart LR
     MCP -->|"API interne / Santé / Logs"| Core
 
     Orch -->|"REST Validation / Suggestions"| GW
-    GW & Core & Notif & Orch -->|"Métriques / Logs / Traces OTLP"| Obs["Prometheus + Grafana + Loki + Tempo"]
+
+    GW & Core & Notif & Orch -->|"Métriques"| Prom["Prometheus :9090"]
+    GW & Core & Notif & Orch -->|"Traces OTLP"| OTel["OTel Collector :4317/:4318"]
+    OTel -->|"OTLP"| Tempo["Tempo :3200"]
+    DockerLogs["Logs Docker"] -->|"Collecte"| Alloy["Alloy"]
+    Alloy -->|"Push"| Loki["Loki :3100"]
+    Prom & Tempo & Loki -->|"Requêtes"| Grafana["Grafana :3001"]
 ```
 
 ---
@@ -92,7 +98,7 @@ flowchart TB
         P2["Profil core: + Gateway, Core, Notification, Next.js, NGINX"]
         P3["Profil ai: + AI Platform, Ollama"]
         P4["Profil db-dist: Primary + Replica + Shard 0 + Shard 1"]
-        P5["Profil observability: Prometheus, Grafana, Loki, Tempo"]
+        P5["Profil observability: Prometheus, Grafana, Loki, Tempo, OTel Collector, Alloy"]
     end
 
     subgraph K8sMinikube ["Mode Orchestration (Minikube Local - Atelier 7)"]

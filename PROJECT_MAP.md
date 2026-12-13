@@ -2,7 +2,7 @@
 
 > **Document d'architecture vivant obligatoire.**  
 > Avant de modifier ou créer un composant, inspecter ce fichier puis le mettre à jour à chaque évolution d'architecture.  
-> **Phase actuelle :** Phase 9 terminée (Prometheus, Grafana, Loki, Alloy, OpenTelemetry Collector + Tempo ; métriques Java/Python, logs Docker et traces distribuées) — prêt pour Phase 10 (Minikube Kubernetes + CI/CD).
+> **Phase actuelle :** Phase 10 terminée (Minikube Kubernetes, Ingress NGINX, HPA, Jenkins local et GitHub Actions GHCR + smoke tests) — prêt pour Phase 11 (validation finale).
 
 ---
 
@@ -27,8 +27,11 @@ helpdesk-ai/
 │   │   └── network-vpn-troubleshooting.md
 │   └── devops/
 │       ├── workshops-mapping.md          # Cartographie des 7 ateliers (Dr. BOUKIL) + stratégie 16 Go RAM
-│       └── docker-guide.md               # Guide opérationnel Docker & Compose (Ateliers 4 & 5)
+│       ├── docker-guide.md               # Guide opérationnel Docker & Compose (Ateliers 4 & 5)
+│       └── phase10-kubernetes.md         # Phase 10 : Kubernetes Minikube, CI/CD, smoke tests et incidents corrigés
 ├── infrastructure/
+│   ├── kubernetes/                       # Phase 10 : namespace, config, PostgreSQL, services, Ingress, HPA, kustomization
+│   ├── jenkins/                          # Phase 10 : image Jenkins locale (Maven, Node, Python, kubectl, Docker CLI)
 │   ├── nginx/
 │   │   └── nginx.conf                    # Reverse proxy :8080 + cache CDN-like (X-Cache-Status, no-store sur /api)
 │   ├── monitoring/
@@ -44,6 +47,7 @@ helpdesk-ai/
 │       └── shard-init.sql                # Schéma helpdesk_shard sur shard-0 / shard-1 (Phase 8)
 ├── .github/
 │   └── workflows/
+│       ├── ci.yml                        # Phase 10 : tests, GHCR, Minikube éphémère, @smoke, diagnostics
 │       ├── frontend-ci.yml               # Pipeline CI Next.js (Atelier 3)
 │       └── ai-platform-ci.yml            # Pipeline CI pytest ai-platform (Phase 6)
 ├── frontend/
@@ -56,7 +60,10 @@ helpdesk-ai/
 ├── tests/
 │   ├── performance/                      # k6 (smoke, load, cache, rate-limit) + benchmark PostgreSQL EXPLAIN ANALYZE
 │   ├── distributed/                      # Phase 8 : démo réplication PowerShell + script consistent hashing
-│   └── observability/                    # Phase 9 : démo métriques/logs/traces + datasources Grafana
+│   ├── observability/                    # Phase 9 : démo métriques/logs/traces + datasources Grafana
+│   ├── kubernetes/                       # Phase 10 : deploy.ps1, smoke.ps1, teardown.ps1
+│   └── acceptance/                       # Phase 10 : module Cucumber autonome (smoke.feature, SmokeSteps)
+├── Jenkinsfile                           # Phase 10 : pipeline Jenkins local (tests, builds, smoke conditionnel)
 ├── compose.yaml                          # Orchestration locale par profils (infra, core, ai, db-dist, observability, ci)
 ├── .dockerignore                         # Exclusions contexte Docker (Atelier 5)
 ├── .env.example                          # Variables d'environnement locales (placeholders uniquement)
@@ -65,9 +72,9 @@ helpdesk-ai/
 └── README.md                             # Documentation principale du projet
 ```
 
-### Composants planifiés (Phase 10 — non encore créés)
-- `infrastructure/kubernetes/`, `infrastructure/jenkins/`, `.github/workflows/` (Phase 10)
-- `tests/` (acceptance Cucumber/Selenium, resilience) (Phases 10–11) ; k6 (Phase 7), scripts distribués (Phase 8) et démo observabilité (Phase 9) déjà créés.
+### Composants planifiés (Phase 11)
+- `tests/` : scénarios de résilience complémentaires et validation finale de démonstration.
+- Les composants Phase 10 (`infrastructure/kubernetes/`, `infrastructure/jenkins/`, `.github/workflows/ci.yml`, `tests/kubernetes/`, `tests/acceptance/`) sont créés et validés localement.
 
 ---
 
@@ -165,3 +172,16 @@ Voir le diagramme ER complet et la machine à états dans [database-design.md](d
 - **Logs** : Alloy lit `/var/lib/docker.sock` (profil observability) et pousse les logs de tous les conteneurs vers Loki (`job="docker"`).
 - **Vérification** : `tests/observability/observability-demo.ps1` démarre backend + stack, génère du trafic, puis vérifie cibles Prometheus, propagation Tempo, logs Loki, datasources et dashboard Grafana.
 - **Preuves** : 3/3 cibles backend `up` + `ai-platform` `up` ; 200 traces Tempo, trace propagée `api-gateway`/`helpdesk-core`, trace IA `GET /api/ai/mcp/tools` ; datasources Prometheus/Loki `OK`, Tempo configuré ; tests core 37/37, gateway 7/7, notification 3/3, ai-platform 8/8. Détails : [observability.md](docs/monitoring/observability.md).
+
+---
+
+## 11. Kubernetes & CI/CD (Phase 10 — implémenté)
+
+- **Cluster** : Minikube local (driver Docker, ~5 Go RAM), namespace `helpdesk-ai`, Ingress NGINX `helpdesk.local` et Metrics Server.
+- **Manifests** : `infrastructure/kubernetes/` rend 25 objets via `kubectl apply -k` — `ConfigMap`, `Secret` impératif, `StatefulSet` PostgreSQL + PVC 2 Gi, PVC Redis/RabbitMQ 1 Gi, Deployments applicatifs, Services, Ingress et HPA (core/gateway 2–4, CPU 70 %).
+- **Fiabilité** : `initContainer` d'attente des dépendances, startup/readiness/liveness probes, `RollingUpdate` et `securityContext` non-root (`UID 10001`).
+- **Scripts locaux** : `tests/kubernetes/deploy.ps1` (build + `minikube image load` + secrets + apply + rollouts), `smoke.ps1` (port-forward Ingress + Cucumber), `teardown.ps1`.
+- **Tests d'acceptation** : module `tests/acceptance/` (Cucumber `@smoke`) vérifiant frontend `200`, core `UP` et refus `400/401` d'un login invalide via l'Ingress.
+- **Jenkins local** : `Jenkinsfile` + image `infrastructure/jenkins/` (profil Compose `ci`) exécutant tests backend/frontend/IA, builds et smoke conditionnel (`SMOKE_BASE_URL`).
+- **GitHub Actions** : `.github/workflows/ci.yml` — matrice backend, frontend, ai-platform, publication GHCR (`sha-<commit>`, semver, `latest`), déploiement Minikube éphémère sur `main`/tags, `@smoke` et diagnostic automatique.
+- **Preuves** : tous les rollouts terminés, pods applicatifs prêts, HPA alimenté par Metrics Server, scénario `@smoke` réussi (1/1), `docker compose --profile ci config --quiet` valide. Détails et incidents corrigés (CRLF, ports Spring, HTTP/2) : [phase10-kubernetes.md](docs/devops/phase10-kubernetes.md).

@@ -1,0 +1,162 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-platform
+  namespace: helpdesk-ai
+  labels:
+    app: ai-platform
+spec:
+  selector:
+    app: ai-platform
+  ports:
+    - name: http
+      port: 8084
+      targetPort: 8084
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-platform
+  namespace: helpdesk-ai
+  labels:
+    app: ai-platform
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: ai-platform
+  template:
+    metadata:
+      labels:
+        app: ai-platform
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      initContainers:
+        - name: wait-for-dependencies
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - until nc -z postgres 5432 && nc -z rabbitmq 5672 && nc -z helpdesk-core 8082; do echo waiting-for-dependencies; sleep 2; done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+      containers:
+        - name: ai-platform
+          image: helpdesk/ai-platform:phase10
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8084
+          env:
+            - name: AI_PLATFORM_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: helpdesk-secrets
+                  key: AI_PLATFORM_DB_PASSWORD
+            - name: POSTGRES_DSN
+              value: postgresql://ai_platform_user:$(AI_PLATFORM_DB_PASSWORD)@postgres:5432/helpdesk_ai
+            - name: AI_PROVIDER
+              valueFrom:
+                configMapKeyRef:
+                  name: helpdesk-config
+                  key: AI_PROVIDER
+            - name: AI_CONFIDENCE_THRESHOLD
+              valueFrom:
+                configMapKeyRef:
+                  name: helpdesk-config
+                  key: AI_CONFIDENCE_THRESHOLD
+            - name: HELPDESK_CORE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: helpdesk-config
+                  key: HELPDESK_CORE_URL
+            - name: INTERNAL_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: helpdesk-secrets
+                  key: INTERNAL_SERVICE_TOKEN
+            - name: RABBITMQ_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: helpdesk-config
+                  key: RABBITMQ_HOST
+            - name: RABBITMQ_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: helpdesk-config
+                  key: RABBITMQ_PORT
+            - name: RABBITMQ_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: helpdesk-config
+                  key: RABBITMQ_USER
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: helpdesk-secrets
+                  key: RABBITMQ_PASSWORD
+            - name: ENABLE_RABBITMQ_CONSUMER
+              value: "true"
+            - name: KB_DIR
+              valueFrom:
+                configMapKeyRef:
+                  name: helpdesk-config
+                  key: KB_DIR
+            - name: OTEL_SERVICE_NAME
+              value: ai-platform
+            - name: OTEL_TRACING_SAMPLING_PROBABILITY
+              valueFrom:
+                configMapKeyRef:
+                  name: helpdesk-config
+                  key: OTEL_TRACING_SAMPLING_PROBABILITY
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8084
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8084
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8084
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 200m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL

@@ -416,6 +416,27 @@ services:
       retries: 10
       start_period: 20s
 
+  jenkins:
+    build:
+      context: ./infrastructure/jenkins
+      dockerfile: Dockerfile
+    profiles: ["ci"]
+    restart: unless-stopped
+    user: root
+    ports:
+      - "127.0.0.1:${JENKINS_PORT:-8085}:8080"
+      - "127.0.0.1:${JENKINS_AGENT_PORT:-50000}:50000"
+    volumes:
+      - donnees_jenkins:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      JENKINS_OPTS: "--httpPort=8080"
+      JAVA_OPTS: "-Djenkins.install.runSetupWizard=true"
+    networks:
+      - reseau_interne
+    mem_limit: 1536m
+    cpus: 1.0
+
   prometheus:
     image: prom/prometheus:v3.1.0
     profiles: ["observability"]
@@ -573,6 +594,7 @@ volumes:
   donnees_tempo:
   donnees_grafana:
   donnees_alloy:
+  donnees_jenkins:
 
 networks:
   reseau_interne:

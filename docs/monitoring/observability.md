@@ -128,7 +128,7 @@ sum(rate(gateway_requests_rate_limited_total[5m]))
 
 - **Mono-nœud** : Prometheus/Loki/Tempo/Grafana en un seul conteneur chacun, sans réplication ni haute disponibilité.
 - **Rétention** : 7 j (métriques), 24 h (logs), 1 h (traces) ; stockage local Docker.
-- **Alerting** : non inclus dans cette phase (règles Prometheus/Alertmanager à ajouter en Phase 10+).
+- **Alerting** : non inclus dans cette phase (règles Prometheus/Alertmanager à ajouter en Phase 11+).
 - **Tempo** : limite augmentée à **512 Mo** ; à 256 Mo, un pic de requêtes de traces provoquait un redémarrage.
 - **Healthchecks front** : Next.js/NGINX écoutent en IPv4 ; utiliser `127.0.0.1` (et non `localhost`, résolu en `::1` sous Alpine).
 - **Tempo datasource** : l'endpoint de santé Grafana renvoie `404 method not implemented` pour Tempo ; le script considère la datasource configurée et valide les traces via l'API Tempo.

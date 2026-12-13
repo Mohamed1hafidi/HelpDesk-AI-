@@ -117,7 +117,7 @@ flowchart TB
 
 ## 4. Chaîne CI/CD (Double approche : Jenkins Local + GitHub Actions)
 
-Pour respecter à la fois la contrainte **100 % locale sans dépendance cloud** (Jenkins local) et les exigences académiques des **Ateliers 3, 6 et 7** (GitHub Actions, GHCR, Minikube éphémère), le projet prévoit deux pipelines cohérents :
+Pour respecter à la fois la contrainte **100 % locale sans dépendance cloud** (Jenkins local) et les exigences académiques des **Ateliers 3, 6 et 7** (GitHub Actions, GHCR, Minikube éphémère), le projet met en œuvre deux pipelines cohérents :
 
 ```mermaid
 flowchart LR
@@ -129,6 +129,10 @@ flowchart LR
     Pub --> Deploy["6. Deploy Kubernetes (Minikube local ou éphémère)"]
     Deploy --> Smoke["7. Smoke Tests (@smoke) & Diagnostic auto si échec"]
 ```
+
+- **Jenkins local** (`Jenkinsfile`, profil Compose `ci`) : tests Maven/Next.js/pytest, builds d'images et smoke conditionnel si `SMOKE_BASE_URL` est fourni.
+- **GitHub Actions** (`.github/workflows/ci.yml`) : tests, publication GHCR sur `main`/tags, déploiement Minikube éphémère, smoke `@smoke` et artefacts de diagnostic en cas d'échec.
+- Les manifests sont regroupés dans `infrastructure/kubernetes/` et appliqués avec Kustomize (`kubectl apply -k`).
 
 ---
 

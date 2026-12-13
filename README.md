@@ -33,6 +33,7 @@
 - **Agents IA, MCP & A2A** : [docs/ai-agents/ai-mcp-a2a-architecture.md](docs/ai-agents/ai-mcp-a2a-architecture.md)
 - **Systèmes distribués (13 concepts)** : [docs/distributed-systems/distributed-systems-matrix.md](docs/distributed-systems/distributed-systems-matrix.md)
 - **Mapping des 7 ateliers DevOps & budget RAM** : [docs/devops/workshops-mapping.md](docs/devops/workshops-mapping.md)
+- **Kubernetes Minikube & CI/CD (Phase 10)** : [docs/devops/phase10-kubernetes.md](docs/devops/phase10-kubernetes.md)
 
 ---
 
@@ -62,7 +63,7 @@
 - [x] **Phase 7** — Redis Cache-Aside, Rate Limiting, Indexation `EXPLAIN ANALYZE`, NGINX CDN-like, k6
 - [x] **Phase 8** — PostgreSQL Primary/Replica, Sharding & Consistent Hashing
 - [x] **Phase 9** — Observabilité (Prometheus, Grafana, Loki, OpenTelemetry + Tempo)
-- [ ] **Phase 10** — Minikube Kubernetes + CI/CD (Jenkins local & GitHub Actions GHCR/Smoke)
+- [x] **Phase 10** — Minikube Kubernetes + CI/CD (Jenkins local & GitHub Actions GHCR/Smoke)
 - [ ] **Phase 11** — Validation finale complète & support de démonstration
 
 ---
@@ -137,6 +138,25 @@ pwsh ./tests/observability/observability-demo.ps1
 - **Preuves live** : 3 cibles Prometheus `up` (+ ai-platform), 200 traces Tempo dont gateway→core, trace IA `GET /api/ai/mcp/tools`, streams Loki, datasources Prometheus/Loki `OK`, Tempo configuré, dashboard provisionné. Tests : core 37/37, gateway 7/7, notification 3/3, ai-platform 8/8.
 - Détails et commandes : [docs/monitoring/observability.md](docs/monitoring/observability.md).
 
+### Phase 10 — Kubernetes Minikube & CI/CD
+
+```powershell
+# Build des images, démarrage Minikube, secrets, apply et attente des rollouts
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\kubernetes\deploy.ps1
+
+# Smoke tests Cucumber @smoke via l'Ingress NGINX
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\kubernetes\smoke.ps1
+
+# Jenkins local (profil ci)
+docker compose --profile ci up --build -d
+```
+
+- **Kubernetes** : namespace `helpdesk-ai`, PostgreSQL `StatefulSet` + PVC, Deployments avec `initContainer`, probes, `RollingUpdate`, `securityContext`, Ingress NGINX (`helpdesk.local`) et HPA (core/gateway 2–4).
+- **Secrets** : créés impérativement par `deploy.ps1` ou GitHub Actions, jamais commités.
+- **CI/CD** : `Jenkinsfile` local (tests, builds, smoke conditionnel) et `.github/workflows/ci.yml` (tests, GHCR, Minikube éphémère, `@smoke`, diagnostics).
+- **Validation** : 25 objets rendus par Kustomize, tous les rollouts terminés, scénario `@smoke` réussi (frontend 200, core `UP`, login invalide 400/401).
+- Détails, incidents corrigés et limites : [docs/devops/phase10-kubernetes.md](docs/devops/phase10-kubernetes.md).
+
 ---
 
 ## 7. Limites connues et transparence
@@ -145,4 +165,5 @@ pwsh ./tests/observability/observability-demo.ps1
 - **Réplication & Sharding** : exécutés sur un seul hôte local à des fins pédagogiques (tolérance de panne physique non couverte).
 - **Observabilité** : stack Prometheus/Loki/Tempo/Grafana mono-nœud, stockage local et rétention courte (7 j métriques, 24 h logs, 1 h traces) ; pas d'alerting ni de haute disponibilité.
 - **Secrets Kubernetes** : encodés en base64 dans Minikube (non chiffrés au repos par défaut), jamais commités dans Git.
+- **Cluster Kubernetes** : Minikube mono-nœud avec images locales (`helpdesk/*:phase10`) ; GHCR est publié par la CI mais le déploiement éphémère reconstruit ses images. L'IA tourne en mode `mock` dans le cluster pour préserver la RAM.
 - **Atelier 5** : les pages 50–54 du manuel n'étant pas présentes dans l'extrait PDF fourni, seule la partie inspectée (pages 39–49) est référencée.

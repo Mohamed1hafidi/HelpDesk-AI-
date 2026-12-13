@@ -160,6 +160,19 @@ async def test_diagnostic_agent_uses_a2a_and_mcp_and_requires_human_approval() -
 
 
 @pytest.mark.asyncio
+async def test_prometheus_metrics_exposed_and_tracing_opt_in() -> None:
+    app = create_app(settings=make_settings(), llm_provider=MockLLMProvider())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        health = await client.get("/health")
+        assert health.status_code == 200
+        metrics = await client.get("/metrics")
+        assert metrics.status_code == 200
+        assert "python_gc_objects_collected_total" in metrics.text
+
+    assert app.state.telemetry_enabled is False
+
+
+@pytest.mark.asyncio
 async def test_graceful_degradation_when_ollama_is_unavailable() -> None:
     app = create_app(settings=make_settings(), llm_provider=MockLLMProvider(available=False))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:

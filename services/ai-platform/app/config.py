@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     kb_dir: str = "docs/kb"
     kubernetes_namespace: str = "helpdesk-ai"
 
+    otel_service_name: str = "ai-platform"
+    otel_exporter_otlp_traces_endpoint: str = ""
+    otel_tracing_sampling_probability: float = 1.0
+
     def effective_rabbitmq_url(self) -> str:
         if self.rabbitmq_url:
             return self.rabbitmq_url

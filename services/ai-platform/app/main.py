@@ -11,6 +11,7 @@ from app.agents.implementations import AssignmentAgent, DiagnosticAgent, TriageA
 from app.config import Settings
 from app.llm.provider import LLMProvider, MockLLMProvider, OllamaProvider
 from app.mcp_server.server import create_helpdesk_mcp_server
+from app.observability import configure_observability
 from app.orchestrator.consumer import RabbitMqAiConsumer
 from app.orchestrator.workflow import HelpdeskAiOrchestrator
 from app.persistence.execution_store import ExecutionStore
@@ -66,6 +67,12 @@ def create_app(
             await consumer_holder["consumer"].stop()
 
     app = FastAPI(title="HelpDesk AI Platform", version="0.1.0", lifespan=lifespan)
+    telemetry_enabled = configure_observability(
+        app,
+        service_name=cfg.otel_service_name,
+        traces_endpoint=cfg.otel_exporter_otlp_traces_endpoint,
+        sample_ratio=cfg.otel_tracing_sampling_probability,
+    )
 
     cards = mount_a2a_agents(
         app=app,
@@ -79,6 +86,7 @@ def create_app(
     consumer_holder["consumer"] = RabbitMqAiConsumer(cfg, orchestrator, store)
 
     app.state.settings = cfg
+    app.state.telemetry_enabled = telemetry_enabled
     app.state.llm = llm
     app.state.mcp_server = mcp_server
     app.state.orchestrator = orchestrator

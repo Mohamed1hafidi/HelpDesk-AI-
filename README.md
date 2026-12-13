@@ -61,7 +61,7 @@
 - [x] **Phase 6** — AI Platform (Ollama, LangGraph, Triage/Assignment/Diagnostic, MCP, A2A)
 - [x] **Phase 7** — Redis Cache-Aside, Rate Limiting, Indexation `EXPLAIN ANALYZE`, NGINX CDN-like, k6
 - [x] **Phase 8** — PostgreSQL Primary/Replica, Sharding & Consistent Hashing
-- [ ] **Phase 9** — Observabilité (Prometheus, Grafana, Loki, OpenTelemetry + Tempo)
+- [x] **Phase 9** — Observabilité (Prometheus, Grafana, Loki, OpenTelemetry + Tempo)
 - [ ] **Phase 10** — Minikube Kubernetes + CI/CD (Jenkins local & GitHub Actions GHCR/Smoke)
 - [ ] **Phase 11** — Validation finale complète & support de démonstration
 
@@ -121,11 +121,28 @@ python tests/distributed/consistent-hashing-rebalance.py
 - **Consistent Hashing** : anneau SHA-256 + 100 virtual nodes ; ajout d'un 3e shard déplace ~35 % des clés contre ~66 % en `hash % N`.
 - Détails, mesures et limites : [docs/database/replication-sharding.md](docs/database/replication-sharding.md).
 
+### Phase 9 — Observabilité (Prometheus, Grafana, Loki, Tempo)
+
+```powershell
+# Backend + stack d'observabilité (profil observability)
+docker compose --profile core --profile observability up --build -d
+
+# Vérification automatisée : métriques, logs, traces, datasources et dashboard
+pwsh ./tests/observability/observability-demo.ps1
+```
+
+- **Métriques** : Prometheus scrape `/actuator/prometheus` (core, gateway, notification) et `/metrics` (ai-platform). Dashboard provisionné `HelpDesk AI - Observability Overview` (`http://localhost:3001`, admin / `GRAFANA_ADMIN_PASSWORD`).
+- **Traces** : instrumentation Micrometer/OTel Java + OpenTelemetry Python → OTel Collector (:4317/:4318) → Tempo (:3200). Propagation W3C vérifiée de `api-gateway` vers `helpdesk-core` ; les traces IA apparaissent sous `service.name=ai-platform`.
+- **Logs** : Alloy collecte les logs Docker via le socket local → Loki (:3100), consultables dans Grafana (label `job="docker"`).
+- **Preuves live** : 3 cibles Prometheus `up` (+ ai-platform), 200 traces Tempo dont gateway→core, trace IA `GET /api/ai/mcp/tools`, streams Loki, datasources Prometheus/Loki `OK`, Tempo configuré, dashboard provisionné. Tests : core 37/37, gateway 7/7, notification 3/3, ai-platform 8/8.
+- Détails et commandes : [docs/monitoring/observability.md](docs/monitoring/observability.md).
+
 ---
 
 ## 7. Limites connues et transparence
 
 - **CDN** : le cache statique NGINX démontre localement les en-têtes `Cache-Control` et `HIT/MISS`, sans réseau mondial de points de présence (PoP).
 - **Réplication & Sharding** : exécutés sur un seul hôte local à des fins pédagogiques (tolérance de panne physique non couverte).
+- **Observabilité** : stack Prometheus/Loki/Tempo/Grafana mono-nœud, stockage local et rétention courte (7 j métriques, 24 h logs, 1 h traces) ; pas d'alerting ni de haute disponibilité.
 - **Secrets Kubernetes** : encodés en base64 dans Minikube (non chiffrés au repos par défaut), jamais commités dans Git.
 - **Atelier 5** : les pages 50–54 du manuel n'étant pas présentes dans l'extrait PDF fourni, seule la partie inspectée (pages 39–49) est référencée.

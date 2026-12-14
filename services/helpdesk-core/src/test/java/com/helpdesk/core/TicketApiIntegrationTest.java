@@ -215,7 +215,7 @@ class TicketApiIntegrationTest {
     }
 
     @Test
-    void enforcesIdempotencyKeyAndDiagnosticFallback() throws Exception {
+    void enforcesIdempotencyKeyAndDiagnosticQueueing() throws Exception {
         Map<String, Object> payload = Map.of(
             "title", "Repeated network outage ticket",
             "description", "Testing idempotency key deduplication on ticket creation.",
@@ -258,12 +258,12 @@ class TicketApiIntegrationTest {
                 ))))
             .andExpect(status().isConflict());
 
-        // Diagnostic fallback returns 202 Accepted even when AI Platform is down
+        // Diagnostic requests are queued through the outbox for asynchronous AI processing
         mockMvc.perform(post("/api/tickets/" + createdId + "/diagnostic")
                 .header("Authorization", "Bearer " + adminToken))
             .andExpect(status().isAccepted())
-            .andExpect(jsonPath("$.aiAccepted").value(false))
-            .andExpect(jsonPath("$.status").value("DEGRADED_FALLBACK"));
+            .andExpect(jsonPath("$.aiAccepted").value(true))
+            .andExpect(jsonPath("$.status").value("ACCEPTED"));
     }
 
     private String loginAndGetAccessToken(String email, String password) throws Exception {

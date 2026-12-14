@@ -50,7 +50,9 @@ class ExecutionStore:
 
         with psycopg.connect(self.postgres_dsn) as conn:
             with conn.cursor() as cur:
-                cur.execute("CREATE SCHEMA IF NOT EXISTS ai_platform;")
+                cur.execute("SELECT 1 FROM pg_namespace WHERE nspname = 'ai_platform';")
+                if cur.fetchone() is None:
+                    cur.execute("CREATE SCHEMA ai_platform;")
                 cur.execute(
                     """
                     CREATE TABLE IF NOT EXISTS ai_platform.ai_agent_executions (

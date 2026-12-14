@@ -8,7 +8,8 @@ class Settings(BaseSettings):
     ai_provider: str = "ollama"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:3b"
-    ai_timeout_seconds: float = 45.0
+    ai_timeout_seconds: float = 360.0
+    a2a_timeout_seconds: float = 420.0
     ai_confidence_threshold: float = 0.65
 
     helpdesk_core_url: str = "http://localhost:8082"

@@ -1,6 +1,6 @@
 # Phase 11 — Validation finale & support de démonstration
 
-> Statut : **implémenté et validé localement** le 13 décembre 2026.
+> Statut : **implémenté et validé localement** le 13 décembre 2026, puis **revalidé en conditions live** le 14 décembre 2026.
 > Portée : consolidation des preuves de validation, script de contrôle final et runbook de démonstration.
 
 ---
@@ -184,3 +184,20 @@ Le `Jenkinsfile` rejoue les tests, les builds et le smoke conditionnel. Le workf
 - **Sécurité des secrets** : secrets Kubernetes encodés en base64 dans Minikube, non chiffrés au repos par défaut, jamais commités.
 - **Dépendances frontend** : au 13 décembre 2026, `npm audit` signale 2 vulnérabilités transitives (1 modérée, 1 élevée) ; elles ne bloquent pas la démonstration locale mais doivent être traitées par une montée de version.
 - **Observabilité** : stack mono-nœud à rétention courte, sans alerting ni haute disponibilité.
+
+---
+
+## 8. Validation live avec Ollama réel (14 décembre 2026)
+
+Une exécution complète de la stack Compose avec `AI_PROVIDER=ollama` et le modèle CPU `qwen2.5:3b` a été rejouée sur les 12 sections du parcours end-to-end : santé des 10 services, RBAC, catégories, idempotence et cycle de vie des tickets, triage et assignation IA, notifications API + Mailpit, diagnostic IA/MCP, frontend/NGINX, rate limiting, observabilité et révocation des jetons.
+
+Résultats clés :
+
+- **Parcours live : 12/12 sections réussies**, sans fallback mock.
+- **Triage + assignation IA** : ~93 s cumulées ; ticket classé `NETWORK` / `MEDIUM`, assignation automatique déterministe.
+- **Diagnostic IA** : ~152 s, **5 outils MCP** invoqués et 3 étapes de remédiation générées ; `requires_human_approval=true`.
+- **Tests** : `helpdesk-core` **37/37**, `ai-platform` **8/8** après les changements de configuration.
+- **Délais** : `AI_TIMEOUT_SECONDS=360` et `A2A_TIMEOUT_SECONDS=420` (surchargeables via `.env`), calibrés sur la latence CPU mesurée (~163 s pour un diagnostic structuré).
+- **Correctifs validés** : une seule exécution de diagnostic par demande (déclenchement via l'outbox uniquement), privilèges de schéma AI corrigés, timeout A2A configurable.
+
+Le mode `mock` reste la valeur par défaut pour la CI et le cluster Kubernetes afin de préserver la RAM ; le profil Compose `ai` permet la démonstration avec inférence réelle.

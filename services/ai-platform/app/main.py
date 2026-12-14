@@ -81,7 +81,7 @@ def create_app(
         assignment_agent=assignment_agent,
         diagnostic_agent=diagnostic_agent,
     )
-    a2a_client = A2AAgentClient(app=app, cards=cards)
+    a2a_client = A2AAgentClient(app=app, cards=cards, timeout_seconds=cfg.a2a_timeout_seconds)
     orchestrator = HelpdeskAiOrchestrator(cfg, a2a_client, store)
     consumer_holder["consumer"] = RabbitMqAiConsumer(cfg, orchestrator, store)
 

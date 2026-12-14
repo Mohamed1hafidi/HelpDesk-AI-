@@ -204,17 +204,24 @@ def mount_a2a_agents(
 class A2AAgentClient:
     """Sends real A2A JSON-RPC SendMessage requests between orchestrator and agents."""
 
-    def __init__(self, app: FastAPI, cards: dict[str, AgentCard], base_url: str = "http://localhost:8084") -> None:
+    def __init__(
+        self,
+        app: FastAPI,
+        cards: dict[str, AgentCard],
+        base_url: str = "http://localhost:8084",
+        timeout_seconds: float = 180.0,
+    ) -> None:
         self.app = app
         self.cards = cards
         self.base_url = base_url
+        self.timeout_seconds = timeout_seconds
 
     async def invoke(self, agent_key: str, payload: dict[str, Any], execution_id: str) -> tuple[dict[str, Any], str]:
         card = self.cards[agent_key]
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=self.app),
             base_url=self.base_url,
-            timeout=60.0,
+            timeout=self.timeout_seconds,
         ) as http_client:
             client = await create_client(
                 card,

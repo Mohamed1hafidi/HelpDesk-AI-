@@ -12,7 +12,6 @@ import com.helpdesk.core.dto.TicketDtos.TicketResponse;
 import com.helpdesk.core.dto.TicketDtos.UpdateStatusRequest;
 import com.helpdesk.core.dto.TicketDtos.UpdateTicketRequest;
 import com.helpdesk.core.security.UserPrincipal;
-import com.helpdesk.core.service.AiPlatformClient;
 import com.helpdesk.core.service.AiPlatformClient.DiagnosticTriggerResult;
 import com.helpdesk.core.service.IdempotencyService;
 import com.helpdesk.core.service.TicketService;
@@ -43,16 +42,13 @@ public class TicketController {
 
     private final TicketService ticketService;
     private final IdempotencyService idempotencyService;
-    private final AiPlatformClient aiPlatformClient;
 
     public TicketController(
         TicketService ticketService,
-        IdempotencyService idempotencyService,
-        AiPlatformClient aiPlatformClient
+        IdempotencyService idempotencyService
     ) {
         this.ticketService = ticketService;
         this.idempotencyService = idempotencyService;
-        this.aiPlatformClient = aiPlatformClient;
     }
 
     @PostMapping
@@ -129,7 +125,11 @@ public class TicketController {
         @AuthenticationPrincipal UserPrincipal principal
     ) {
         ticketService.recordDiagnosticRequest(id, principal);
-        DiagnosticTriggerResult result = aiPlatformClient.triggerDiagnostic(id, correlationId);
+        DiagnosticTriggerResult result = new DiagnosticTriggerResult(
+            true,
+            "ACCEPTED",
+            "Diagnostic request queued for AI processing"
+        );
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(result);
     }
 
